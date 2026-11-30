@@ -13171,7 +13171,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"glob@npm:^14.0.3, glob@npm:glob@14.0.6":
+"glob@npm:^14.0.3":
   version: 14.0.6
   resolution: "glob@npm:14.0.6"
   dependencies:
@@ -13193,6 +13193,17 @@ __metadata:
     once: "npm:^1.3.0"
     path-is-absolute: "npm:^1.0.0"
   checksum: 10/59452a9202c81d4508a43b8af7082ca5c76452b9fcc4a9ab17655822e6ce9b21d4f8fbadabe4fe3faef448294cec249af305e2cd824b7e9aaf689240e5e96a7b
+  languageName: node
+  linkType: hard
+
+"glob@npm:glob@14.0.7":
+  version: 14.0.7
+  resolution: "glob@npm:14.0.7"
+  dependencies:
+    minimatch: "npm:^11.0.5"
+    minipass: "npm:^7.1.3"
+    path-scurry: "npm:^3.0.0"
+  checksum: 10/2cd2405519c1968bd7a623304ca94f5b64983ac2516fdede2613f1faa0dc9ff0472a5000863c73e77cf301dc316f5cc6b7abc65c0d2405a0ea287f3033598300
   languageName: node
   linkType: hard
 
