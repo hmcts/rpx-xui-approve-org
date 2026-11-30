@@ -1,7 +1,7 @@
  <ng-container *ngIf="{org: orgs$ | async, userLists: userLists$ | async} as data">
   <app-identity-bar-component>
     <strong>{{data.org?.name}}</strong>
-    <span style="margin-left: 10px; display: inline-block" class="hmcts-badge" [ngClass]="(data.org?.status=='ACTIVE') ?
+    <span class="hmcts-badge hmcts-badge--with-heading" [ngClass]="(data.org?.status=='ACTIVE') ?
     'hmcts-badge--green':'hmcts-badge--blue'">
       <span>
         {{data.org?.status==='REVIEW' ? 'UNDER REVIEW' : data.org?.status}}
