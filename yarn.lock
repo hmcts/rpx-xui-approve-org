@@ -2210,9 +2210,9 @@ __metadata:
   linkType: hard
 
 "@babel/runtime@npm:^8.0.0":
-  version: 8.1.4
-  resolution: "@babel/runtime@npm:8.1.4"
-  checksum: 10/6dea68fb8188bb8d2bd30d05d86a4e095830163ff73e8a4317260b429a01c5e67dde719622797d996f6a359c72a6b03b5a0e924945d8d1ebd845e55a841ba77e
+  version: 8.1.5
+  resolution: "@babel/runtime@npm:8.1.5"
+  checksum: 10/7d7dea01c97c2ea27dbeeb6b786ff80d5208e10332e2a49878b70b6ba6ddc9acf22631c7b89fd0e18a02c757dd69eda101d5b6ffc72f76355533fcb05e918112
   languageName: node
   linkType: hard
 
