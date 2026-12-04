@@ -1658,7 +1658,7 @@ async function attachAuditSummary(
   contextLabel: string,
   url: string,
   outcomes: EngineOutcome[],
-  snapshot: PageSnapshot
+  snapshot?: PageSnapshot
 ): Promise<void> {
   const strict = isStrictMode();
   const { feature, pageState } = evidenceMetadata(testInfo, contextLabel);
@@ -1675,7 +1675,7 @@ async function attachAuditSummary(
     url,
     strict,
     outcomes,
-    snapshot,
+    snapshot: snapshot ?? await collectPageSnapshot(page),
     summary: `${outcomes.length} engine(s), ${unexpectedCount} unexpected issue(s)`
   };
   const stayedOnScreen = page.url().split('#')[0] === url.split('#')[0];
