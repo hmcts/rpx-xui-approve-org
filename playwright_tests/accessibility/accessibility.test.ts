@@ -260,6 +260,17 @@ test.describe(
           await expect(page.locator('#reason-0')).toHaveAttribute('aria-describedby', 'error-message');
           await expect(page.locator('#error-message')).toBeVisible();
 
+          const errorLink = errorSummary.getByRole('link');
+          await expect.soft(errorSummary, 'ATCE-3: invalid submission focuses the error summary').toBeFocused();
+          if (await errorSummary.evaluate((element) => element === document.activeElement)) {
+            await page.keyboard.press('Tab');
+            await expect.soft(errorLink, 'ATCE-3: Tab reaches the summary link').toBeFocused();
+            if (await errorLink.evaluate((element) => element === document.activeElement)) {
+              await page.keyboard.press('Enter');
+              await expect.soft(page.locator('#reason-0'), 'ATCE-3: Enter focuses the invalid radio').toBeFocused();
+            }
+          }
+
           await accessibilityCheck(page, 'Pending registration decision validation error', testInfo);
         }
       );

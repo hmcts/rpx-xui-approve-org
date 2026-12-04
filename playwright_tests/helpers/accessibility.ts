@@ -1231,6 +1231,20 @@ export async function collectWaveLikeAccessibilityViolations(page: Page): Promis
       .filter((badge) => !text(badge))
       .forEach((badge) => add(violations, 'status-text', 'Status meaning must be available as text, not colour alone.', badge));
 
+    const contextWarning = /\b(?:new\s+(?:tab|window)|(?:tab|ffenestr)\s+newydd)\b/i;
+    Array.from(document.querySelectorAll('a[href][target="_blank" i]'))
+      .filter(visible)
+      .forEach((link) => {
+        const description = (link.getAttribute('aria-describedby') || '')
+          .split(/\s+/)
+          .map((id) => text(document.getElementById(id)))
+          .join(' ');
+        const name = labelledByText(link) || link.getAttribute('aria-label') || text(link);
+        if (!contextWarning.test([name, description, link.getAttribute('aria-description')].filter(Boolean).join(' '))) {
+          add(violations, 'link-new-context-warning', 'Warn users when a link opens a new tab or window (ATCE-9).', link);
+        }
+      });
+
     Array.from(document.querySelectorAll('img'))
       .filter(visible)
       .filter((image) => {
