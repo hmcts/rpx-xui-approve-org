@@ -90,6 +90,10 @@ test.describe(
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
           await expect(organisationApprovalsPage.approveOrganisationHeading).toBeVisible();
 
+          await activateByKeyboard(page, organisationApprovalsPage.submitButton);
+          const errorSummary = page.locator('.govuk-error-summary').first();
+          await expect(errorSummary).toContainText('Select what would you like to do with this registration');
+
           const approveOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: 'Approve it' });
           await activateByKeyboard(page, approveOption, 'Space');
           await expect(approveOption).toBeChecked();
