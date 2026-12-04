@@ -261,13 +261,13 @@ test.describe(
           await expect(page.locator('#error-message')).toBeVisible();
 
           const errorLink = errorSummary.getByRole('link');
-          await expect.soft(errorSummary, 'ATCE-3: invalid submission focuses the error summary').toBeFocused();
+          await expect.soft(errorSummary, 'ATCE-3: invalid submission focuses the error summary').toBeFocused({ timeout: 3_000 });
           if (await errorSummary.evaluate((element) => element === document.activeElement)) {
             await page.keyboard.press('Tab');
-            await expect.soft(errorLink, 'ATCE-3: Tab reaches the summary link').toBeFocused();
+            await expect.soft(errorLink, 'ATCE-3: Tab reaches the summary link').toBeFocused({ timeout: 3_000 });
             if (await errorLink.evaluate((element) => element === document.activeElement)) {
               await page.keyboard.press('Enter');
-              await expect.soft(page.locator('#reason-0'), 'ATCE-3: Enter focuses the invalid radio').toBeFocused();
+              await expect.soft(page.locator('#reason-0'), 'ATCE-3: Enter focuses the invalid radio').toBeFocused({ timeout: 3_000 });
             }
           }
 
