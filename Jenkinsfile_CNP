@@ -57,8 +57,8 @@ properties([
         ),
         booleanParam(
             name: 'RUN_PLAYWRIGHT_ACCESSIBILITY',
-            defaultValue: false,
-            description: 'Optional: run the non-blocking Playwright accessibility pack (axe, WAVE-like and screen-reader checks) on this PR build.'
+            defaultValue: true,
+            description: 'Run the Playwright accessibility pack and fail the build if required scan evidence is missing.'
         ),
     ])
 ])
@@ -95,7 +95,7 @@ def shouldRunAccessibilityTests = {
         params.RUN_ACCESSIBILITY_TESTS,
         env.RUN_PLAYWRIGHT_ACCESSIBILITY,
         env.RUN_ACCESSIBILITY_TESTS
-    ].any { configured -> isEnabledValue(configured) }
+    ].any { configured -> isEnabledValue(configured) } || params.RUN_PLAYWRIGHT_ACCESSIBILITY == null
 }
 
 Closure<Void> assertPerfettoArtifacts = { List<String> suites ->
@@ -139,9 +139,14 @@ def runPlaywrightFunctionalInParallel = { String environmentLabel ->
         if (shouldRunAccessibilityTests()) {
             playwrightBranches.accessibility = {
                 stage("${environmentLabel} Accessibility Playwright Tests") {
-                    catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
-                        yarnBuilder.yarn('test:accessibility:playwright')
+                    sh 'rm -f functional-output/tests/playwright-accessibility/scan-coverage.json'
+                    catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE', catchInterruptions: false) {
+                        withEnv(['PW_ACCESSIBILITY_GATE_REPORT=functional-output/tests/playwright-accessibility/scan-coverage.json']) {
+                            yarnBuilder.yarn('test:accessibility:playwright')
+                        }
                     }
+                    archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-accessibility/scan-coverage.json'
+                    sh 'node scripts/accessibility-scan-gate.cjs functional-output/tests/playwright-accessibility/scan-coverage.json'
                 }
             }
         } else {

@@ -151,9 +151,14 @@ Closure<Void> runPlaywrightFunctionalInParallel = {
         if (shouldRunAccessibilityTests()) {
             playwrightBranches.accessibility = {
                 stage('Nightly Accessibility Playwright Tests') {
-                    catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
-                        yarnBuilder.yarn('test:accessibility:playwright')
+                    sh 'rm -f functional-output/tests/playwright-accessibility/scan-coverage.json'
+                    catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE', catchInterruptions: false) {
+                        withEnv(['PW_ACCESSIBILITY_GATE_REPORT=functional-output/tests/playwright-accessibility/scan-coverage.json']) {
+                            yarnBuilder.yarn('test:accessibility:playwright')
+                        }
                     }
+                    archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-accessibility/scan-coverage.json'
+                    sh 'node scripts/accessibility-scan-gate.cjs functional-output/tests/playwright-accessibility/scan-coverage.json'
                 }
             }
         } else {

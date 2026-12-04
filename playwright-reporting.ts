@@ -258,5 +258,9 @@ export function buildPlaywrightReporters(reportType: 'e2e' | 'api' | 'nightly' |
     reporters.push(['junit', { outputFile: process.env.PLAYWRIGHT_JUNIT_OUTPUT.trim() }]);
   }
 
+  if (reportType === 'accessibility' && process.env.PW_ACCESSIBILITY_GATE_REPORT) {
+    reporters.unshift(['./scripts/accessibility-scan-gate.cjs', { outputFile: process.env.PW_ACCESSIBILITY_GATE_REPORT }]);
+  }
+
   return reporters;
 }
