@@ -1,3 +1,4 @@
+import { attachAtceCoverage } from './atceCoverage';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { LighthouseUtils } from '@hmcts/playwright-common';
@@ -1731,6 +1732,13 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
 
   await attachAuditSummary(page, testInfo, contextLabel, scannedUrl, outcomes);
   if (testInfo) {
+    await attachAtceCoverage(
+      testInfo, contextLabel, outcomes, interactionChecks.map((check) => ({
+        criterion: Number(check.criterion.slice('ATCE-'.length)),
+        name: check.check,
+        status: check.outcome === 'finding' ? 'failed' : 'passed'
+      }))
+    );
     const missingDefaultEngines = defaultEngines.filter((engine) => !engines.includes(engine));
     await testInfo.attach('accessibility-execution.json', {
       body: JSON.stringify({
