@@ -130,9 +130,11 @@ function formatViolations(violations: A11yViolation[]): string {
     .join('\n');
 }
 
-function resolveAccessibilityEngines(): AccessibilityEngine[] {
-  const configured = process.env.A11Y_ENGINES ?? process.env.PLAYWRIGHT_A11Y_ENGINES;
-  const defaultEngines: AccessibilityEngine[] = ['axe', 'wave-like', 'screen-reader'];
+const defaultEngines: AccessibilityEngine[] = ['axe', 'wave-like', 'screen-reader'];
+
+function resolveAccessibilityEngines(
+  configured = process.env.A11Y_ENGINES ?? process.env.PLAYWRIGHT_A11Y_ENGINES
+): AccessibilityEngine[] {
   if (!configured?.trim()) {
     return defaultEngines;
   }
@@ -142,17 +144,15 @@ function resolveAccessibilityEngines(): AccessibilityEngine[] {
     .map((engine) => engine.trim())
     .filter(Boolean);
 
+  const unsupported = requested.filter((engine) => engine !== 'all' && !Object.hasOwn(ENGINE_ALIASES, engine));
+  if (unsupported.length) throw new Error(`Unsupported accessibility engine(s): ${unsupported.join(', ')}`);
+  if (!requested.length) throw new Error('No accessibility engines selected.');
+
   if (requested.includes('all')) {
     return ['axe', 'wave-like', 'screen-reader', 'lighthouse'];
   }
 
-  return Array.from(
-    new Set(
-      requested
-        .map((engine) => ENGINE_ALIASES[engine])
-        .filter((engine): engine is AccessibilityEngine => Boolean(engine))
-    )
-  );
+  return [...new Set(requested.map((engine) => ENGINE_ALIASES[engine]))];
 }
 
 function isStrictMode(): boolean {
@@ -1696,32 +1696,28 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
   const engines = resolveAccessibilityEngines();
   const outcomes: EngineOutcome[] = [];
 
-  if (engines.includes('axe')) {
-    outcomes.push(await runAxeEngine(page, contextLabel, testInfo));
-  }
-
-  if (engines.includes('wave-like')) {
-    outcomes.push(await runWaveLikeEngine(page, contextLabel, testInfo));
-  }
-
-  if (engines.includes('screen-reader')) {
-    outcomes.push(await runScreenReaderLikeEngine(page, contextLabel, testInfo));
-  }
-
-  if (engines.includes('lighthouse')) {
-    outcomes.push(await runLighthouseEngine(page, contextLabel, testInfo));
+  const runners = { axe: runAxeEngine, 'wave-like': runWaveLikeEngine, 'screen-reader': runScreenReaderLikeEngine, lighthouse: runLighthouseEngine };
+  for (const engine of engines) {
+    try {
+      outcomes.push(await runners[engine](page, contextLabel, testInfo));
+    } catch {
+      outcomes.push({ engine, status: 'error', issueCount: 0, rules: [], message: 'Scanner or evidence collection failed.' });
+    }
   }
 
   const interactionFailures: string[] = [];
-  for (const [name, run] of [
-    ['320px-reflow', () => assertNarrowViewportReflow(page)],
-    ['textual-status-and-error-cues', () => assertTextualStatusAndErrorCues(page)],
-    ['keyboard-skip-link', () => assertKeyboardSkipLinkOperation(page)]
+  const interactionChecks: Array<{ criterion: string; check: string; outcome: 'passed' | 'finding' }> = [];
+  for (const [criterion, name, run] of [
+    ['ATCE-13', '320px-reflow', () => assertNarrowViewportReflow(page)],
+    ['ATCE-11', 'textual-status-and-error-cues', () => assertTextualStatusAndErrorCues(page)],
+    ['ATCE-7', 'keyboard-skip-link', () => assertKeyboardSkipLinkOperation(page)]
   ] as const) {
     try {
       await run();
+      interactionChecks.push({ criterion, check: name, outcome: 'passed' });
     } catch (error) {
       interactionFailures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+      interactionChecks.push({ criterion, check: name, outcome: 'finding' });
     }
   }
   outcomes.push({
@@ -1734,7 +1730,21 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
   });
 
   await attachAuditSummary(page, testInfo, contextLabel, scannedUrl, outcomes);
-  testInfo?.annotations.push({ type: 'accessibility-state-audit', description: contextLabel });
+  if (testInfo) {
+    const missingDefaultEngines = defaultEngines.filter((engine) => !engines.includes(engine));
+    await testInfo.attach('accessibility-execution.json', {
+      body: JSON.stringify({
+        state: contextLabel, selected: engines, missingDefaultEngines,
+        scanners: outcomes.filter(({ engine }) => engine !== 'interaction-checks').map(({ engine, status }) => ({ engine, status })),
+        interactionChecks
+      }),
+      contentType: 'application/json'
+    });
+    testInfo.annotations.push({ type: 'accessibility-state-audit', description: contextLabel });
+  }
+
+  const failedEngines = outcomes.filter(({ status }) => status === 'error').map(({ engine }) => engine);
+  if (failedEngines.length) throw new Error(`Accessibility audit incomplete for "${contextLabel}": ${failedEngines.join(', ')}.`);
 
   const issues = outcomes.filter((outcome) => outcome.status !== 'passed' && (outcome.unexpectedIssueCount ?? outcome.issueCount) > 0);
   const strictMode = isStrictMode();
@@ -1805,7 +1815,7 @@ async function assertNarrowViewportReflow(page: Page): Promise<void> {
   }
 }
 
-export async function activateByKeyboard(page: Page, target: Locator, key: 'Enter' | 'Space' = 'Enter'): Promise<void> {
+export async function reachByKeyboardTab(page: Page, target: Locator): Promise<boolean> {
   await expect(target).toBeVisible();
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -1824,7 +1834,11 @@ export async function activateByKeyboard(page: Page, target: Locator, key: 'Ente
     }
   }
 
-  expect(targetFocused, 'The target should be reachable through keyboard Tab navigation').toBe(true);
+  return targetFocused;
+}
+
+export async function activateByKeyboard(page: Page, target: Locator, key: 'Enter' | 'Space' = 'Enter'): Promise<void> {
+  expect(await reachByKeyboardTab(page, target), 'The target should be reachable through keyboard Tab navigation').toBe(true);
   await page.keyboard.press(key);
 }
 
@@ -1861,6 +1875,7 @@ function formatAccessibilityIssueMessage(contextLabel: string, strictMode: boole
 }
 
 export const __test__ = {
+  resolveAccessibilityEngines,
   attachAuditSummary,
   attachEvidence,
   buildEvidenceManifestEntry,

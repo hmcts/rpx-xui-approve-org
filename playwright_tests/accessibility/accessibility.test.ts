@@ -1,5 +1,6 @@
 import { test, expect } from '../page-objects/page.fixtures';
-import { accessibilityCheck, activateByKeyboard } from '../helpers/accessibility';
+import { accessibilityCheck, activateByKeyboard, reachByKeyboardTab } from '../helpers/accessibility';
+import { recordAccessibilityCheck } from '../helpers/accessibilityCheckEvidence';
 import { openAccessibilityMockApp, setupAccessibilityMockSession } from './helpers/accessibility-mock-session';
 import { clearOrganisationSearchSession } from '../integration/helpers/organisation-search.helpers';
 import {
@@ -34,8 +35,15 @@ test.describe(
     });
 
     test.afterEach(async ({}, testInfo) => {
+      const completed = testInfo.annotations.some((annotation) => annotation.type === 'accessibility-state-audit');
+      if (!completed && testInfo.status !== 'skipped') {
+        await testInfo.attach('accessibility-execution.json', {
+          body: JSON.stringify({ screen: testInfo.title, outcome: 'blocked', reason: 'Shared audit did not complete' }),
+          contentType: 'application/json'
+        });
+      }
       expect(
-        testInfo.annotations.some((annotation) => annotation.type === 'accessibility-state-audit'),
+        completed,
         `Accessibility journey "${testInfo.title}" must complete the shared audit`
       ).toBe(true);
     });
@@ -139,8 +147,9 @@ test.describe(
             const decisionUrl = page.url();
             const decisionTitle = await page.title();
             if (state === 'return from confirmation') {
-              await expect.soft(page, 'ATCE-16: the pending PBA title starts with its H1')
-                .toHaveTitle(/^Approve new PBA number(?:\s|$)/, { timeout: 3000 });
+              await recordAccessibilityCheck(testInfo, `Pending PBA decision`, 'ATCE-16', 'title starts with H1', () =>
+                expect.soft(page, 'ATCE-16: the pending PBA title starts with its H1').toHaveTitle(/^Approve new PBA number(?:\s|$)/, { timeout: 3000 })
+              );
             }
 
             await organisationApprovalsPage.approveAllPendingPbas();
@@ -154,10 +163,13 @@ test.describe(
               return;
             }
             if (state === 'return from confirmation') {
-              await expect.soft(page, 'ATCE-16: the PBA confirmation title starts with its H1')
-                .toHaveTitle(/^Confirm your decision(?:\s|$)/, { timeout: 3000 });
+              await recordAccessibilityCheck(testInfo, `Pending PBA confirmation`, 'ATCE-16', 'title starts with H1', () =>
+                expect.soft(page, 'ATCE-16: the PBA confirmation title starts with its H1').toHaveTitle(/^Confirm your decision(?:\s|$)/, { timeout: 3000 })
+              );
               const confirmationTitle = await page.title();
-              expect.soft(confirmationTitle, 'ATCE-16: decision and confirmation titles are distinct').not.toBe(decisionTitle);
+              await recordAccessibilityCheck(testInfo, 'Pending PBA confirmation', 'ATCE-16', 'distinct from decision', () => {
+                expect.soft(confirmationTitle, 'ATCE-16: decision and confirmation titles are distinct').not.toBe(decisionTitle);
+              });
               const back = page.getByRole('link', { name: 'Back', exact: true })
                 .or(page.getByRole('button', { name: 'Back', exact: true })).first();
               await expect.soft(back, 'The Back control exposes a link or button role').toBeVisible({ timeout: 3000 });
@@ -165,7 +177,9 @@ test.describe(
               await expect(page).toHaveURL(decisionUrl);
               await expect(organisationApprovalsPage.newPbaDetailsPageHeading).toBeVisible();
               await expect(organisationApprovalsPage.pendingPbaDecisionRows.first().locator('input[value="accepted"]')).toBeChecked();
-              await expect.soft(page, 'ATCE-16: returning restores the PBA decision title').toHaveTitle(decisionTitle, { timeout: 3000 });
+              await recordAccessibilityCheck(testInfo, `Pending PBA return`, 'ATCE-16', 'title restored', () =>
+                expect.soft(page, 'ATCE-16: returning restores the PBA decision title').toHaveTitle(decisionTitle, { timeout: 3000 })
+              );
               await accessibilityCheck(page, 'Pending PBA return from confirmation', testInfo);
               return;
             }
@@ -238,8 +252,9 @@ test.describe(
             let approvalsTitle: string | undefined;
             if (!validation) {
               await expect(organisationApprovalsPage.heading).toHaveText('Organisation approvals');
-              await expect.soft(page, 'ATCE-16: the approvals title starts with its H1')
-                .toHaveTitle(/^Organisation approvals(?:\s|$)/, { timeout: 3000 });
+              await recordAccessibilityCheck(testInfo, `Organisation approvals`, 'ATCE-16', 'title starts with H1', () =>
+                expect.soft(page, 'ATCE-16: the approvals title starts with its H1').toHaveTitle(/^Organisation approvals(?:\s|$)/, { timeout: 3000 })
+              );
               approvalsTitle = await page.title();
             }
             const [organisation] = ACCESSIBILITY_APPROVALS_MOCK_STATE.organisations.activeOrganisations;
@@ -258,11 +273,13 @@ test.describe(
             const expectedTitle = validation
               ? /^Error:\s*Organisation payment by account \(PBA\) number(?:\s|$)/
               : /^Organisation payment by account \(PBA\) number(?:\s|$)/;
-            await expect.soft(page, 'ATCE-16: Change PBA title identifies the form and its validation state')
-              .toHaveTitle(expectedTitle, { timeout: 3000 });
+            await recordAccessibilityCheck(testInfo, `${validation ? 'Invalid Change PBA' : 'Change PBA'}`, 'ATCE-16', 'title identifies state', () =>
+                expect.soft(page, 'ATCE-16: Change PBA title identifies the form and its validation state').toHaveTitle(expectedTitle, { timeout: 3000 })
+              );
             if (approvalsTitle !== undefined) {
-              expect.soft(await page.title(), 'ATCE-16: approvals and Change PBA routes have distinct titles')
-                .not.toBe(approvalsTitle);
+              await recordAccessibilityCheck(testInfo, 'Change PBA', 'ATCE-16', 'distinct from approvals', async () => {
+                expect.soft(await page.title(), 'ATCE-16: approvals and Change PBA routes have distinct titles').not.toBe(approvalsTitle);
+              });
             }
             await accessibilityCheck(page, `Change PBA ${validation ? 'validation' : 'form'}`, testInfo);
           }
@@ -297,9 +314,13 @@ test.describe(
           const pageTwo = pagination.getByRole('link', { name: /^page 2$/i })
             .or(pagination.locator('a').filter({ hasText: /^page\s+2$/i }));
           await expect(pageTwo).toBeVisible();
+          const reachedByTab = await reachByKeyboardTab(page, pageTwo);
+          await recordAccessibilityCheck(testInfo, 'Active organisations pagination', 'ATCE-15', 'Tab reaches page 2', () => {
+            expect.soft(reachedByTab, 'The page-two control should be reachable by Tab').toBe(true);
+          });
           const [response] = await Promise.all([
             waitForOrganisationStatusResponse(page, 'ACTIVE'),
-            activateByKeyboard(page, pageTwo)
+            reachedByTab ? page.keyboard.press('Enter') : pageTwo.click()
           ]);
           expect(response.request().postDataJSON()).toMatchObject({
             searchRequest: { pagination_parameters: { page_number: 2 } }
