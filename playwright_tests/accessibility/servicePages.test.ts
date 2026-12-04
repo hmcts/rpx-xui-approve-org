@@ -20,7 +20,7 @@ test.describe('Approve Organisations service pages', { tag: ['@accessibility'] }
       await setupAccessibilityMockSession(page);
       await openAccessibilityMockApp(page, path);
       await expect(page).toHaveURL((url) => url.pathname === path);
-      await expect.soft(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+      await expect.soft(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible({ timeout: 3_000 });
       await accessibilityCheck(page, `Service pages / ${path}`, testInfo);
     });
   }
