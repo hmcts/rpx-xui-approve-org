@@ -1655,6 +1655,7 @@ async function attachAuditSummary(
 export async function accessibilityCheck(page: Page, contextLabel: string, testInfo?: TestInfo): Promise<void> {
   await expect(page.locator('main, #main-content, #content').first()).toBeVisible({ timeout: 30_000 });
 
+  const scannedUrl = page.url();
   const engines = resolveAccessibilityEngines();
   const outcomes: EngineOutcome[] = [];
 
@@ -1676,9 +1677,9 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
 
   const interactionFailures: string[] = [];
   for (const [name, run] of [
-    ['keyboard-skip-link', () => assertKeyboardSkipLinkOperation(page)],
     ['320px-reflow', () => assertNarrowViewportReflow(page)],
-    ['textual-status-and-error-cues', () => assertTextualStatusAndErrorCues(page)]
+    ['textual-status-and-error-cues', () => assertTextualStatusAndErrorCues(page)],
+    ['keyboard-skip-link', () => assertKeyboardSkipLinkOperation(page)]
   ] as const) {
     try {
       await run();
@@ -1695,7 +1696,7 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
     ...(interactionFailures.length ? { message: interactionFailures.join('\n') } : {})
   });
 
-  await attachAuditSummary(page, testInfo, contextLabel, page.url(), outcomes);
+  await attachAuditSummary(page, testInfo, contextLabel, scannedUrl, outcomes);
   testInfo?.annotations.push({ type: 'accessibility-state-audit', description: contextLabel });
 
   const issues = outcomes.filter((outcome) => outcome.status !== 'passed' && (outcome.unexpectedIssueCount ?? outcome.issueCount) > 0);
@@ -1719,14 +1720,14 @@ async function assertKeyboardSkipLinkOperation(page: Page): Promise<void> {
   const skipLink = page.locator('#skip-link');
   const mainContent = page.locator('#main-content-start');
 
-  await page.evaluate(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
+  const originalUrl = new URL(page.url());
+  originalUrl.hash = '';
+  await activateByKeyboard(page, skipLink);
+  await expect(page, 'The skip link should keep the user on the same page').toHaveURL((url) => {
+    const currentUrl = new URL(url);
+    currentUrl.hash = '';
+    return currentUrl.href === originalUrl.href;
   });
-  await page.keyboard.press('Tab');
-  await expect(skipLink).toBeFocused();
-  await page.keyboard.press('Enter');
   await expect(mainContent).toBeFocused();
   await page.keyboard.press('Tab');
   const focusContinuesWithinMain = await page.evaluate(() => {

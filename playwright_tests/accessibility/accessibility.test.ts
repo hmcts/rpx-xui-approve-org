@@ -226,9 +226,17 @@ test.describe(
           await organisationApprovalsPage.waitForSpinnerToHide(60_000);
           await expect(organisationApprovalsPage.activeOrganisationsPanel).toBeVisible();
 
-          const activeOrganisationsResponse = waitForOrganisationStatusResponse(page, 'ACTIVE');
-          await activateByKeyboard(page, organisationApprovalsPage.pagination.getByRole('link', { name: '2' }).first());
-          await activeOrganisationsResponse;
+          const pagination = organisationApprovalsPage.pagination;
+          const pageTwo = pagination.getByRole('link', { name: /^page 2$/i })
+            .or(pagination.locator('a').filter({ hasText: /^page\s+2$/i }));
+          await expect(pageTwo).toBeVisible();
+          const [response] = await Promise.all([
+            waitForOrganisationStatusResponse(page, 'ACTIVE'),
+            activateByKeyboard(page, pageTwo)
+          ]);
+          expect(response.request().postDataJSON()).toMatchObject({
+            searchRequest: { pagination_parameters: { page_number: 2 } }
+          });
           await expect(organisationApprovalsPage.activeOrganisationsPanel).toBeVisible();
           await expect(organisationApprovalsPage.activeOrganisationDataRows).toHaveCount(ACCESSIBILITY_VISIBLE_PAGE_ROWS);
 
@@ -264,7 +272,9 @@ test.describe(
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
 
           const rejectOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: 'Reject it' });
-          await activateByKeyboard(page, rejectOption, 'Space');
+          const firstOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: 'Approve it' });
+          await activateByKeyboard(page, firstOption, 'Space');
+          await page.keyboard.press('ArrowDown');
           await expect(rejectOption).toBeChecked();
           await activateByKeyboard(page, organisationApprovalsPage.submitButton);
 
@@ -288,7 +298,9 @@ test.describe(
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
 
           const reviewOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: /Place registration under review/i });
-          await activateByKeyboard(page, reviewOption, 'Space');
+          const firstOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: 'Approve it' });
+          await activateByKeyboard(page, firstOption, 'Space');
+          await page.keyboard.press('ArrowUp');
           await expect(reviewOption).toBeChecked();
           await activateByKeyboard(page, organisationApprovalsPage.submitButton);
 
