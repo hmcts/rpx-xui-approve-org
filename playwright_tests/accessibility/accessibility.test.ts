@@ -4,6 +4,7 @@ import { openAccessibilityMockApp, setupAccessibilityMockSession } from './helpe
 import { clearOrganisationSearchSession } from '../integration/helpers/organisation-search.helpers';
 import {
   setupPbaStatusUpdateApiMock,
+  setupUpdatePbaApiMock,
   setupPendingOrganisationDecisionApiMock,
   setupStandardOrganisationApprovalsApiMocks,
   waitForPendingOrganisationDecisionResponse,
@@ -124,33 +125,61 @@ test.describe(
         }
       );
 
-      test(
-        'new PBAs - pending PBA approval confirmation',
-        { tag: ['@tabs-states'] },
-        async ({ organisationApprovalsPage, page }, testInfo) => {
-          await organisationApprovalsPage.openNewPbasTab();
-          await organisationApprovalsPage.waitForSpinnerToHide(60_000);
-          await expect(organisationApprovalsPage.pendingPbasPanel).toBeVisible();
+      for (const state of ['approval confirmation', 'return from confirmation', 'approval completion'] as const) {
+        test(
+          `new PBAs - pending PBA ${state}`,
+          { tag: ['@tabs-states'] },
+          async ({ organisationApprovalsPage, page }, testInfo) => {
+            await organisationApprovalsPage.openNewPbasTab();
+            await organisationApprovalsPage.waitForSpinnerToHide(60_000);
+            await expect(organisationApprovalsPage.pendingPbasPanel).toBeVisible();
 
-          await organisationApprovalsPage.openFirstPendingPba();
-          await expect(organisationApprovalsPage.newPbaDetailsPageHeading).toBeVisible();
+            await organisationApprovalsPage.openFirstPendingPba();
+            await expect(organisationApprovalsPage.newPbaDetailsPageHeading).toBeVisible();
+            const decisionUrl = page.url();
+            const decisionTitle = await page.title();
+            if (state === 'return from confirmation') {
+              await expect.soft(page, 'ATCE-16: the pending PBA title starts with its H1')
+                .toHaveTitle(/^Approve new PBA number(?:\s|$)/, { timeout: 3000 });
+            }
 
-          await organisationApprovalsPage.approveAllPendingPbas();
-          await expect(organisationApprovalsPage.pendingPbaContinueButton).toBeEnabled();
-          await activateByKeyboard(page, organisationApprovalsPage.pendingPbaContinueButton);
+            await organisationApprovalsPage.approveAllPendingPbas();
+            await expect(organisationApprovalsPage.pendingPbaContinueButton).toBeEnabled();
+            await activateByKeyboard(page, organisationApprovalsPage.pendingPbaContinueButton);
 
-          await expect(organisationApprovalsPage.confirmDecisionHeading).toHaveText(/Confirm your decision/i);
-          await expect(organisationApprovalsPage.confirmButton).toBeVisible();
-          await accessibilityCheck(page, 'Pending PBA approval confirmation', testInfo);
+            await expect(organisationApprovalsPage.confirmDecisionHeading).toHaveText(/Confirm your decision/i);
+            await expect(organisationApprovalsPage.confirmButton).toBeVisible();
+            if (state === 'approval confirmation') {
+              await accessibilityCheck(page, 'Pending PBA approval confirmation', testInfo);
+              return;
+            }
+            if (state === 'return from confirmation') {
+              await expect.soft(page, 'ATCE-16: the PBA confirmation title starts with its H1')
+                .toHaveTitle(/^Confirm your decision(?:\s|$)/, { timeout: 3000 });
+              const confirmationTitle = await page.title();
+              expect.soft(confirmationTitle, 'ATCE-16: decision and confirmation titles are distinct').not.toBe(decisionTitle);
+              const back = page.getByRole('link', { name: 'Back', exact: true })
+                .or(page.getByRole('button', { name: 'Back', exact: true })).first();
+              await expect.soft(back, 'The Back control exposes a link or button role').toBeVisible({ timeout: 3000 });
+              await organisationApprovalsPage.clickBackLink();
+              await expect(page).toHaveURL(decisionUrl);
+              await expect(organisationApprovalsPage.newPbaDetailsPageHeading).toBeVisible();
+              await expect(organisationApprovalsPage.pendingPbaDecisionRows.first().locator('input[value="accepted"]')).toBeChecked();
+              await expect.soft(page, 'ATCE-16: returning restores the PBA decision title').toHaveTitle(decisionTitle, { timeout: 3000 });
+              await accessibilityCheck(page, 'Pending PBA return from confirmation', testInfo);
+              return;
+            }
 
-          const pbaStatusResponse = waitForSetPbaStatusResponse(page);
-          const refreshedPbaList = waitForPendingPbaStatusResponse(page);
-          await activateByKeyboard(page, organisationApprovalsPage.confirmButton);
-          await pbaStatusResponse;
-          await refreshedPbaList;
-          await expect(organisationApprovalsPage.successBanner('PBA numbers updated')).toBeVisible();
-        }
-      );
+            const pbaStatusResponse = waitForSetPbaStatusResponse(page);
+            const refreshedPbaList = waitForPendingPbaStatusResponse(page);
+            await activateByKeyboard(page, organisationApprovalsPage.confirmButton);
+            await pbaStatusResponse;
+            await refreshedPbaList;
+            await expect(organisationApprovalsPage.successBanner('PBA numbers updated')).toBeVisible();
+            await accessibilityCheck(page, 'Pending PBA approval completion', testInfo);
+          }
+        );
+      }
     });
 
     test.describe('Active organisations', () => {
@@ -201,6 +230,44 @@ test.describe(
     });
 
     test.describe('Additional interaction states', () => {
+      for (const validation of [false, true]) {
+        test(
+          `active organisations - Change PBA ${validation ? 'validation' : 'form'}`,
+          { tag: ['@interaction-states'] },
+          async ({ organisationApprovalsPage, page, updatePbaPage }, testInfo) => {
+            let approvalsTitle: string | undefined;
+            if (!validation) {
+              await expect(organisationApprovalsPage.heading).toHaveText('Organisation approvals');
+              await expect.soft(page, 'ATCE-16: the approvals title starts with its H1')
+                .toHaveTitle(/^Organisation approvals(?:\s|$)/, { timeout: 3000 });
+              approvalsTitle = await page.title();
+            }
+            const [organisation] = ACCESSIBILITY_APPROVALS_MOCK_STATE.organisations.activeOrganisations;
+            const [pba] = organisation.paymentAccount;
+            const update = await setupUpdatePbaApiMock(page);
+            await openAccessibilityMockApp(page, `/change/pba/${organisation.organisationIdentifier}/${pba}`);
+            await expect(updatePbaPage.heading).toHaveText('Organisation payment by account (PBA) number');
+            await expect(updatePbaPage.pbaInput).toHaveValue(pba);
+            if (validation) {
+              await updatePbaPage.pbaInput.fill('PBA123');
+              await activateByKeyboard(page, updatePbaPage.submitButton);
+              await expect(updatePbaPage.validationSummary).toBeVisible();
+              await expect(updatePbaPage.pbaInputError).toBeVisible();
+              expect(update.getLastPayload()).toBeUndefined();
+            }
+            const expectedTitle = validation
+              ? /^Error:\s*Organisation payment by account \(PBA\) number(?:\s|$)/
+              : /^Organisation payment by account \(PBA\) number(?:\s|$)/;
+            await expect.soft(page, 'ATCE-16: Change PBA title identifies the form and its validation state')
+              .toHaveTitle(expectedTitle, { timeout: 3000 });
+            if (approvalsTitle !== undefined) {
+              expect.soft(await page.title(), 'ATCE-16: approvals and Change PBA routes have distinct titles')
+                .not.toBe(approvalsTitle);
+            }
+            await accessibilityCheck(page, `Change PBA ${validation ? 'validation' : 'form'}`, testInfo);
+          }
+        );
+      }
       test(
         'pending organisations - search results state',
         { tag: ['@interaction-states'] },
@@ -345,40 +412,45 @@ test.describe(
         }
       );
 
-      test(
-        'active organisations - delete confirmation',
-        { tag: ['@interaction-states'] },
-        async ({ organisationApprovalsPage, page }, testInfo) => {
-          await organisationApprovalsPage.openActiveOrganisationsTab();
-          await organisationApprovalsPage.waitForSpinnerToHide(60_000);
-          await expect(organisationApprovalsPage.activeOrganisationViewLink()).toBeVisible();
+      for (const state of ['confirmation', 'completion'] as const) {
+        test(
+          `active organisations - delete ${state}`,
+          { tag: ['@interaction-states'] },
+          async ({ organisationApprovalsPage, page }, testInfo) => {
+            await organisationApprovalsPage.openActiveOrganisationsTab();
+            await organisationApprovalsPage.waitForSpinnerToHide(60_000);
+            await expect(organisationApprovalsPage.activeOrganisationViewLink()).toBeVisible();
 
-          await organisationApprovalsPage.openFirstActiveOrganisation();
-          await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
+            await organisationApprovalsPage.openFirstActiveOrganisation();
+            await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
 
-          await page.route('**/api/organisations/**', async (route) => {
-            if (route.request().method().toUpperCase() === 'DELETE') {
-              await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+            await page.route('**/api/organisations/**', async (route) => {
+              if (route.request().method().toUpperCase() === 'DELETE') {
+                await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+                return;
+              }
+              await route.fallback();
+            });
+            await activateByKeyboard(page, organisationApprovalsPage.deleteOrganisationDetailsButton);
+            await expect(organisationApprovalsPage.confirmDecisionHeading).toBeVisible();
+            await expect(organisationApprovalsPage.deleteWarningText).toBeVisible();
+
+            if (state === 'confirmation') {
+              await accessibilityCheck(page, 'Active organisation delete confirmation', testInfo);
               return;
             }
-            await route.fallback();
-          });
-          await activateByKeyboard(page, organisationApprovalsPage.deleteOrganisationDetailsButton);
-          await expect(organisationApprovalsPage.confirmDecisionHeading).toBeVisible();
-          await expect(organisationApprovalsPage.deleteWarningText).toBeVisible();
 
-          await accessibilityCheck(page, 'Active organisation delete confirmation', testInfo);
-
-          const deleteResponse = page.waitForResponse((response) => {
-            const request = response.request();
-            return request.method().toUpperCase() === 'DELETE' && new URL(response.url()).pathname.startsWith('/api/organisations/');
-          });
-          await activateByKeyboard(page, organisationApprovalsPage.deleteOrganisationConfirmButton);
-          await deleteResponse;
-          await expect(organisationApprovalsPage.deletedOrganisationBannerTitle).toBeVisible();
-          await accessibilityCheck(page, 'Active organisation delete completion', testInfo);
-        }
-      );
+            const deleteResponse = page.waitForResponse((response) => {
+              const request = response.request();
+              return request.method().toUpperCase() === 'DELETE' && new URL(response.url()).pathname.startsWith('/api/organisations/');
+            });
+            await activateByKeyboard(page, organisationApprovalsPage.deleteOrganisationConfirmButton);
+            await deleteResponse;
+            await expect(organisationApprovalsPage.deletedOrganisationBannerTitle).toBeVisible();
+            await accessibilityCheck(page, 'Active organisation delete completion', testInfo);
+          }
+        );
+      }
     });
   }
 );
