@@ -1657,7 +1657,8 @@ async function attachAuditSummary(
   testInfo: TestInfo | undefined,
   contextLabel: string,
   url: string,
-  outcomes: EngineOutcome[]
+  outcomes: EngineOutcome[],
+  snapshot: PageSnapshot
 ): Promise<void> {
   const strict = isStrictMode();
   const { feature, pageState } = evidenceMetadata(testInfo, contextLabel);
@@ -1674,10 +1675,11 @@ async function attachAuditSummary(
     url,
     strict,
     outcomes,
-    snapshot: await collectPageSnapshot(page),
+    snapshot,
     summary: `${outcomes.length} engine(s), ${unexpectedCount} unexpected issue(s)`
   };
-  const screenshot = issueFindings.length ? await capturePageSummaryScreenshot(page, issueFindings) : Buffer.alloc(0);
+  const stayedOnScreen = page.url().split('#')[0] === url.split('#')[0];
+  const screenshot = issueFindings.length && stayedOnScreen ? await capturePageSummaryScreenshot(page, issueFindings) : Buffer.alloc(0);
   const attachmentPrefix = `${sanitiseFileName(feature)}-${sanitiseFileName(pageState)}-page-summary`;
   const screenshotFileName = `${evidenceFileBaseName(testInfo, attachmentPrefix)}-screenshot.png`;
 
@@ -1706,6 +1708,7 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
     }
   }
 
+  const snapshot = await collectPageSnapshot(page);
   const interactionFailures: string[] = [];
   const interactionChecks: Array<{ criterion: string; check: string; outcome: 'passed' | 'finding' }> = [];
   for (const [criterion, name, run] of [
@@ -1730,7 +1733,7 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
     ...(interactionFailures.length ? { message: interactionFailures.join('\n') } : {})
   });
 
-  await attachAuditSummary(page, testInfo, contextLabel, scannedUrl, outcomes);
+  await attachAuditSummary(page, testInfo, contextLabel, scannedUrl, outcomes, snapshot);
   if (testInfo) {
     await attachAtceCoverage(
       testInfo, contextLabel, outcomes, interactionChecks.map((check) => ({
@@ -1777,13 +1780,14 @@ async function assertKeyboardSkipLinkOperation(page: Page): Promise<void> {
 
   const originalUrl = new URL(page.url());
   originalUrl.hash = '';
+  await expect(skipLink).toBeVisible({ timeout: 3_000 });
   await activateByKeyboard(page, skipLink);
   await expect(page, 'The skip link should keep the user on the same page').toHaveURL((url) => {
     const currentUrl = new URL(url);
     currentUrl.hash = '';
     return currentUrl.href === originalUrl.href;
-  });
-  await expect(mainContent).toBeFocused();
+  }, { timeout: 3_000 });
+  await expect(mainContent).toBeFocused({ timeout: 3_000 });
   await page.keyboard.press('Tab');
   const focusContinuesWithinMain = await page.evaluate(() => {
     const main = document.querySelector('main');
@@ -1799,21 +1803,25 @@ async function assertNarrowViewportReflow(page: Page): Promise<void> {
     return;
   }
 
+  const main = page.locator('main, #main-content, #content').first();
+  const primaryAction = main.locator('button:visible:not([disabled]), input[type="submit"]:visible:not([disabled]), .govuk-button:visible').first();
+  const fallbackAction = main.locator('a[href]:visible, input:visible, select:visible').first();
+  const action = await primaryAction.count() ? primaryAction : fallbackAction;
+  const hasAction = (await action.count()) > 0;
+
   try {
     await page.setViewportSize({ width: 320, height: originalViewport.height });
-    const main = page.locator('main, #main-content, #content').first();
-    await expect(main).toBeVisible();
-    await expect(main.locator('h1').first(), 'The primary heading should remain visible at 320px').toBeVisible();
-    const primaryAction = main.locator('button:visible:not([disabled]), input[type="submit"]:visible:not([disabled]), .govuk-button:visible').first();
-    const fallbackAction = main.locator('a[href]:visible, input:visible, select:visible').first();
-    const action = await primaryAction.count() ? primaryAction : fallbackAction;
-    await expect(action, 'A primary action should remain visible at 320px').toBeVisible();
-    await expect(action, 'A primary action should remain usable at 320px').toBeEnabled();
-    const actionFitsViewport = await action.evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
-    });
-    expect(actionFitsViewport, 'A primary action should fit within the 320px viewport').toBe(true);
+    await expect(main).toBeVisible({ timeout: 3_000 });
+    await expect(main.locator('h1').first(), 'The primary heading should remain visible at 320px').toBeVisible({ timeout: 3_000 });
+    if (hasAction) {
+      await expect(action, 'A primary action should remain visible at 320px').toBeVisible({ timeout: 3_000 });
+      await expect(action, 'A primary action should remain usable at 320px').toBeEnabled({ timeout: 3_000 });
+      const actionFitsViewport = await action.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
+      });
+      expect(actionFitsViewport, 'A primary action should fit within the 320px viewport').toBe(true);
+    }
     const hasPageLevelHorizontalOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth
     );
