@@ -1,12 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { LighthouseUtils } from '@hmcts/playwright-common';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-const A11Y_SCAN_SCOPE = 'main#content, main#main-content, #content, main';
+const A11Y_SCAN_SCOPE = 'body';
 const HIDDEN_TAB_PANEL_SELECTOR = '.govuk-tabs__panel--hidden';
 const LIGHTHOUSE_REPORT_DIR = 'test-results';
 
@@ -43,7 +43,7 @@ type IssueMarker = {
 };
 
 type EngineOutcome = {
-  engine: AccessibilityEngine;
+  engine: AccessibilityEngine | 'interaction-checks';
   status: 'passed' | 'issues-found' | 'needs-review' | 'error';
   issueCount: number;
   reviewCount?: number;
@@ -1066,6 +1066,13 @@ async function collectWaveLikeAccessibilityViolations(page: Page): Promise<WaveL
       return style.visibility !== 'hidden' && style.display !== 'none' && element.getClientRects().length > 0;
     };
     const text = (element: Element | null): string => element?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const referencedText = (element: Element, attribute: string): string =>
+      (element.getAttribute(attribute) ?? '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => text(document.getElementById(id)))
+        .filter(Boolean)
+        .join(' ');
     const selectorFor = (element: Element): string => {
       const id = element.getAttribute('id');
       if (id) {
@@ -1176,6 +1183,30 @@ async function collectWaveLikeAccessibilityViolations(page: Page): Promise<WaveL
       .forEach((element) =>
         add(violations, 'accessible-name', 'Interactive controls and links should expose an accessible name.', element)
       );
+
+    Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea'))
+      .filter(visible)
+      .filter((element) => !controlLabels(element) && !element.getAttribute('aria-label')?.trim() && !labelledByText(element))
+      .forEach((element) => add(violations, 'form-control-label', 'Form controls need a persistent label, not a placeholder alone.', element));
+
+    const genericLinkName = /^(click here|here|read more|view|more)$/i;
+    Array.from(document.querySelectorAll('a[href]'))
+      .filter(visible)
+      .filter((link) => genericLinkName.test(accessibleName(link)))
+      .filter((link) => {
+        if (link.getAttribute('aria-label')?.trim() || referencedText(link, 'aria-labelledby') || referencedText(link, 'aria-describedby')) {
+          return false;
+        }
+        const row = link.closest('tr');
+        const linkCell = link.closest('td, th');
+        return !row || !Array.from(row.querySelectorAll('td, th')).some((cell) => cell !== linkCell && text(cell));
+      })
+      .forEach((link) => add(violations, 'link-purpose', 'Generic link text needs a clear accessible name or table-row context.', link));
+
+    Array.from(document.querySelectorAll('.govuk-tag, .hmcts-badge'))
+      .filter(visible)
+      .filter((badge) => !text(badge))
+      .forEach((badge) => add(violations, 'status-text', 'Status meaning must be available as text, not colour alone.', badge));
 
     Array.from(document.querySelectorAll('img'))
       .filter(visible)
@@ -1643,7 +1674,29 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
     outcomes.push(await runLighthouseEngine(page, contextLabel, testInfo));
   }
 
+  const interactionFailures: string[] = [];
+  for (const [name, run] of [
+    ['keyboard-skip-link', () => assertKeyboardSkipLinkOperation(page)],
+    ['320px-reflow', () => assertNarrowViewportReflow(page)],
+    ['textual-status-and-error-cues', () => assertTextualStatusAndErrorCues(page)]
+  ] as const) {
+    try {
+      await run();
+    } catch (error) {
+      interactionFailures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  outcomes.push({
+    engine: 'interaction-checks',
+    status: interactionFailures.length ? 'issues-found' : 'passed',
+    issueCount: interactionFailures.length,
+    unexpectedIssueCount: interactionFailures.length,
+    rules: interactionFailures.map((failure) => failure.split(':', 1)[0]),
+    ...(interactionFailures.length ? { message: interactionFailures.join('\n') } : {})
+  });
+
   await attachAuditSummary(page, testInfo, contextLabel, page.url(), outcomes);
+  testInfo?.annotations.push({ type: 'accessibility-state-audit', description: contextLabel });
 
   const issues = outcomes.filter((outcome) => outcome.status !== 'passed' && (outcome.unexpectedIssueCount ?? outcome.issueCount) > 0);
   const strictMode = isStrictMode();
@@ -1660,6 +1713,92 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
     issues.length,
     issueMessage
   ).toBe(0);
+}
+
+async function assertKeyboardSkipLinkOperation(page: Page): Promise<void> {
+  const skipLink = page.locator('#skip-link');
+  const mainContent = page.locator('#main-content-start');
+
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await page.keyboard.press('Tab');
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(mainContent).toBeFocused();
+  await page.keyboard.press('Tab');
+  const focusContinuesWithinMain = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return Boolean(main && document.activeElement && main.contains(document.activeElement));
+  });
+  expect(focusContinuesWithinMain, 'Keyboard focus should continue into the main content').toBe(true);
+}
+
+async function assertNarrowViewportReflow(page: Page): Promise<void> {
+  const originalViewport = page.viewportSize();
+  expect(originalViewport, 'The accessibility project needs a fixed viewport for reflow checks').not.toBeNull();
+  if (!originalViewport) {
+    return;
+  }
+
+  try {
+    await page.setViewportSize({ width: 320, height: originalViewport.height });
+    const main = page.locator('main, #main-content, #content').first();
+    await expect(main).toBeVisible();
+    await expect(main.locator('h1').first(), 'The primary heading should remain visible at 320px').toBeVisible();
+    const primaryAction = main.locator('button:visible:not([disabled]), input[type="submit"]:visible:not([disabled]), .govuk-button:visible').first();
+    const fallbackAction = main.locator('a[href]:visible, input:visible, select:visible').first();
+    const action = await primaryAction.count() ? primaryAction : fallbackAction;
+    await expect(action, 'A primary action should remain visible at 320px').toBeVisible();
+    await expect(action, 'A primary action should remain usable at 320px').toBeEnabled();
+    const actionFitsViewport = await action.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
+    });
+    expect(actionFitsViewport, 'A primary action should fit within the 320px viewport').toBe(true);
+    const hasPageLevelHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasPageLevelHorizontalOverflow, 'The 320px layout should not require horizontal page scrolling').toBe(false);
+  } finally {
+    await page.setViewportSize(originalViewport);
+  }
+}
+
+export async function activateByKeyboard(page: Page, target: Locator, key: 'Enter' | 'Space' = 'Enter'): Promise<void> {
+  await expect(target).toBeVisible();
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+
+  const tabStopSelector = 'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
+  const tabStopCount = await page.locator(tabStopSelector).count();
+  let targetFocused = false;
+  for (let step = 0; step <= tabStopCount; step += 1) {
+    await page.keyboard.press('Tab');
+    targetFocused = await target.evaluate((element) => element === document.activeElement).catch(() => false);
+    if (targetFocused) {
+      break;
+    }
+  }
+
+  expect(targetFocused, 'The target should be reachable through keyboard Tab navigation').toBe(true);
+  await page.keyboard.press(key);
+}
+
+async function assertTextualStatusAndErrorCues(page: Page): Promise<void> {
+  for (const badge of await page.locator('.govuk-tag:visible, .hmcts-badge:visible').all()) {
+    expect((await badge.innerText()).trim(), 'Status badges should communicate their meaning in text').not.toBe('');
+  }
+
+  for (const summary of await page.locator('.govuk-error-summary:visible').all()) {
+    await expect(summary).toHaveAttribute('role', 'alert');
+    expect((await summary.innerText()).trim(), 'Error summaries should explain the error in text').not.toBe('');
+  }
 }
 
 function formatAccessibilityIssueMessage(contextLabel: string, strictMode: boolean, issues: EngineOutcome[]): string {

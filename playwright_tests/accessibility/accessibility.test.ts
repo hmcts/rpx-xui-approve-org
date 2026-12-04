@@ -1,11 +1,14 @@
 import { test, expect } from '../page-objects/page.fixtures';
-import { accessibilityCheck } from '../helpers/accessibility';
+import { accessibilityCheck, activateByKeyboard } from '../helpers/accessibility';
 import { openAccessibilityMockApp, setupAccessibilityMockSession } from './helpers/accessibility-mock-session';
 import { clearOrganisationSearchSession } from '../integration/helpers/organisation-search.helpers';
 import {
   setupPbaStatusUpdateApiMock,
   setupPendingOrganisationDecisionApiMock,
   setupStandardOrganisationApprovalsApiMocks,
+  waitForPendingOrganisationDecisionResponse,
+  waitForPendingPbaStatusResponse,
+  waitForSetPbaStatusResponse,
   waitForOrganisationStatusResponse
 } from '../integration/mocks';
 import {
@@ -29,6 +32,13 @@ test.describe(
       await openAccessibilityMockApp(page);
     });
 
+    test.afterEach(async ({}, testInfo) => {
+      expect(
+        testInfo.annotations.some((annotation) => annotation.type === 'accessibility-state-audit'),
+        `Accessibility journey "${testInfo.title}" must complete the shared audit`
+      ).toBe(true);
+    });
+
     test.describe('Pending organisations', () => {
       test(
         'pending organisations - pending organisations tab',
@@ -37,6 +47,8 @@ test.describe(
           await expect(organisationApprovalsPage.heading).toBeVisible();
           await expect(organisationApprovalsPage.pendingOverviewPanel).toBeVisible();
           await expect(organisationApprovalsPage.pendingOrganisationDataRows).toHaveCount(ACCESSIBILITY_VISIBLE_PAGE_ROWS);
+          await expect(organisationApprovalsPage.pendingOrganisationDataRows.first().locator('.organisation-status-tag')).toHaveText('PENDING');
+          await expect(organisationApprovalsPage.pendingOrganisationDataRows.nth(4).locator('.organisation-status-tag')).toHaveText('UNDER REVIEW');
           await expect(organisationApprovalsPage.pagination).toBeVisible();
           await accessibilityCheck(page, 'Pending organisations tab', testInfo);
         }
@@ -69,19 +81,27 @@ test.describe(
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
           await expect(organisationApprovalsPage.approveOrganisationHeading).toBeVisible();
 
-          await organisationApprovalsPage.chooseDecision('Approve it');
-          await organisationApprovalsPage.submitDecision();
+          const approveOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: 'Approve it' });
+          await activateByKeyboard(page, approveOption, 'Space');
+          await expect(approveOption).toBeChecked();
+          await activateByKeyboard(page, organisationApprovalsPage.submitButton);
 
           await expect(organisationApprovalsPage.confirmDecisionHeading).toHaveText(/Confirm your decision/i);
           await expect(organisationApprovalsPage.confirmButton).toBeVisible();
           await accessibilityCheck(page, 'Pending registration approval confirmation', testInfo);
+          const decisionResponse = waitForPendingOrganisationDecisionResponse(page, ACCESSIBILITY_PENDING_ORGANISATION_ID);
+          await activateByKeyboard(page, organisationApprovalsPage.confirmButton);
+          await decisionResponse;
+          await expect(page).toHaveURL(/\/organisation\/pending/);
+          await expect(organisationApprovalsPage.successBanner(/Registration approved/i)).toBeVisible();
         }
       );
     });
 
     test.describe('New PBAs', () => {
       test('new PBAs - new PBAs tab', { tag: ['@tabs-states'] }, async ({ organisationApprovalsPage, page }, testInfo) => {
-        await organisationApprovalsPage.openNewPbasTab();
+        await activateByKeyboard(page, organisationApprovalsPage.newPbasTab);
+        await organisationApprovalsPage.waitForSpinnerToHide(60_000);
         await expect(organisationApprovalsPage.pendingPbasPanel).toBeVisible();
         await expect(organisationApprovalsPage.pendingPbaRows).toHaveCount(ACCESSIBILITY_VISIBLE_PAGE_ROWS);
         await expect(organisationApprovalsPage.pagination).toBeVisible();
@@ -117,11 +137,18 @@ test.describe(
 
           await organisationApprovalsPage.approveAllPendingPbas();
           await expect(organisationApprovalsPage.pendingPbaContinueButton).toBeEnabled();
-          await organisationApprovalsPage.continuePendingPbaDecision();
+          await activateByKeyboard(page, organisationApprovalsPage.pendingPbaContinueButton);
 
           await expect(organisationApprovalsPage.confirmDecisionHeading).toHaveText(/Confirm your decision/i);
           await expect(organisationApprovalsPage.confirmButton).toBeVisible();
           await accessibilityCheck(page, 'Pending PBA approval confirmation', testInfo);
+
+          const pbaStatusResponse = waitForSetPbaStatusResponse(page);
+          const refreshedPbaList = waitForPendingPbaStatusResponse(page);
+          await activateByKeyboard(page, organisationApprovalsPage.confirmButton);
+          await pbaStatusResponse;
+          await refreshedPbaList;
+          await expect(organisationApprovalsPage.successBanner('PBA numbers updated')).toBeVisible();
         }
       );
     });
@@ -135,6 +162,7 @@ test.describe(
           await organisationApprovalsPage.waitForSpinnerToHide(60_000);
           await expect(organisationApprovalsPage.activeOrganisationsPanel).toBeVisible();
           await expect(organisationApprovalsPage.activeOrganisationDataRows).toHaveCount(ACCESSIBILITY_VISIBLE_PAGE_ROWS);
+          await expect(organisationApprovalsPage.activeOrganisationDataRows.first().locator('.organisation-status-tag')).toHaveText('ACTIVE');
           await expect(organisationApprovalsPage.pagination).toBeVisible();
           await accessibilityCheck(page, 'Active organisations tab', testInfo);
         }
@@ -178,9 +206,11 @@ test.describe(
         { tag: ['@interaction-states'] },
         async ({ organisationApprovalsPage, page }, testInfo) => {
           await expect(organisationApprovalsPage.pendingOverviewPanel).toBeVisible();
+          await organisationApprovalsPage.waitForSpinnerToHide(60_000);
 
+          await organisationApprovalsPage.searchInput.fill('Northgate');
           const pendingOrganisationsResponse = waitForOrganisationStatusResponse(page, 'PENDING,REVIEW');
-          await organisationApprovalsPage.searchForOrganisation('Northgate');
+          await activateByKeyboard(page, organisationApprovalsPage.searchButton);
           await pendingOrganisationsResponse;
           await expect(organisationApprovalsPage.pendingOrganisationDataRows.first()).toBeVisible();
 
@@ -197,7 +227,7 @@ test.describe(
           await expect(organisationApprovalsPage.activeOrganisationsPanel).toBeVisible();
 
           const activeOrganisationsResponse = waitForOrganisationStatusResponse(page, 'ACTIVE');
-          await organisationApprovalsPage.openPaginationPage(2);
+          await activateByKeyboard(page, organisationApprovalsPage.pagination.getByRole('link', { name: '2' }).first());
           await activeOrganisationsResponse;
           await expect(organisationApprovalsPage.activeOrganisationsPanel).toBeVisible();
           await expect(organisationApprovalsPage.activeOrganisationDataRows).toHaveCount(ACCESSIBILITY_VISIBLE_PAGE_ROWS);
@@ -213,8 +243,14 @@ test.describe(
           await organisationApprovalsPage.openFirstPendingOrganisation();
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
 
-          await organisationApprovalsPage.submitDecision();
-          await expect(page.locator('.govuk-error-summary')).toBeVisible();
+          await activateByKeyboard(page, organisationApprovalsPage.submitButton);
+          const errorSummary = page.locator('.govuk-error-summary').first();
+          await expect(errorSummary).toBeVisible();
+          await expect(errorSummary).toHaveAttribute('role', 'alert');
+          await expect(errorSummary).toContainText('Select what would you like to do with this registration');
+          await expect(errorSummary.getByRole('link')).toHaveAttribute('href', '#reason-0');
+          await expect(page.locator('#reason-0')).toHaveAttribute('aria-describedby', 'error-message');
+          await expect(page.locator('#error-message')).toBeVisible();
 
           await accessibilityCheck(page, 'Pending registration decision validation error', testInfo);
         }
@@ -227,13 +263,20 @@ test.describe(
           await organisationApprovalsPage.openFirstPendingOrganisation();
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
 
-          await organisationApprovalsPage.chooseDecision('Reject it');
-          await organisationApprovalsPage.submitDecision();
+          const rejectOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: 'Reject it' });
+          await activateByKeyboard(page, rejectOption, 'Space');
+          await expect(rejectOption).toBeChecked();
+          await activateByKeyboard(page, organisationApprovalsPage.submitButton);
 
           await expect(organisationApprovalsPage.confirmDecisionHeading).toHaveText(/Confirm your decision/i);
           await expect(organisationApprovalsPage.confirmButton).toBeVisible();
 
           await accessibilityCheck(page, 'Pending registration rejection confirmation', testInfo);
+          const decisionResponse = waitForPendingOrganisationDecisionResponse(page, ACCESSIBILITY_PENDING_ORGANISATION_ID);
+          await activateByKeyboard(page, organisationApprovalsPage.confirmButton);
+          await decisionResponse;
+          await expect(page).toHaveURL(/\/organisation\/pending/);
+          await expect(organisationApprovalsPage.successBanner(/Registration rejected/i)).toBeVisible();
         }
       );
 
@@ -244,8 +287,10 @@ test.describe(
           await organisationApprovalsPage.openFirstPendingOrganisation();
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
 
-          await organisationApprovalsPage.chooseDecision(/Place registration under review/i);
-          await organisationApprovalsPage.submitDecision();
+          const reviewOption = organisationApprovalsPage.decisionOptionsGroup.getByRole('radio', { name: /Place registration under review/i });
+          await activateByKeyboard(page, reviewOption, 'Space');
+          await expect(reviewOption).toBeChecked();
+          await activateByKeyboard(page, organisationApprovalsPage.submitButton);
 
           await expect(organisationApprovalsPage.confirmDecisionHeading).toHaveText(/Confirm your decision/i);
           await expect(organisationApprovalsPage.confirmButton).toBeVisible();
@@ -265,8 +310,13 @@ test.describe(
           await organisationApprovalsPage.openFirstPendingPba();
           await expect(organisationApprovalsPage.newPbaDetailsPageHeading).toBeVisible();
 
-          await organisationApprovalsPage.continuePendingPbaDecision();
-          await expect(page.locator('.govuk-error-summary')).toBeVisible();
+          await activateByKeyboard(page, organisationApprovalsPage.pendingPbaContinueButton);
+          const errorSummary = page.locator('.govuk-error-summary').first();
+          await expect(errorSummary).toBeVisible();
+          await expect(errorSummary).toHaveAttribute('role', 'alert');
+          await expect(errorSummary).toContainText(/select the decision for the pba account/i);
+          await expect(errorSummary.getByRole('link')).toHaveAttribute('href', '#heading');
+          await expect(page.locator('#heading')).toBeVisible();
 
           await accessibilityCheck(page, 'Pending PBA decision validation error', testInfo);
         }
@@ -283,10 +333,27 @@ test.describe(
           await organisationApprovalsPage.openFirstActiveOrganisation();
           await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
 
-          await organisationApprovalsPage.deleteActiveOrganisation();
+          await page.route('**/api/organisations/**', async (route) => {
+            if (route.request().method().toUpperCase() === 'DELETE') {
+              await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+              return;
+            }
+            await route.fallback();
+          });
+          await activateByKeyboard(page, organisationApprovalsPage.deleteOrganisationDetailsButton);
+          await expect(organisationApprovalsPage.confirmDecisionHeading).toBeVisible();
           await expect(organisationApprovalsPage.deleteWarningText).toBeVisible();
 
           await accessibilityCheck(page, 'Active organisation delete confirmation', testInfo);
+
+          const deleteResponse = page.waitForResponse((response) => {
+            const request = response.request();
+            return request.method().toUpperCase() === 'DELETE' && new URL(response.url()).pathname.startsWith('/api/organisations/');
+          });
+          await activateByKeyboard(page, organisationApprovalsPage.deleteOrganisationConfirmButton);
+          await deleteResponse;
+          await expect(organisationApprovalsPage.deletedOrganisationBannerTitle).toBeVisible();
+          await accessibilityCheck(page, 'Active organisation delete completion', testInfo);
         }
       );
     });
