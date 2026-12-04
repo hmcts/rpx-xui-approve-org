@@ -1,12 +1,7 @@
 import { csp } from '@hmcts/rpx-xui-node-lib';
 
 export const AO_CSP: Parameters<typeof csp>[0] = {
-  /* ── hosts common to every MO environment ─────────────── */
-  extraScript: [
-    'https://www.googletagmanager.com',
-    'https://www.google-analytics.com',
-    'az416426.vo.msecnd.net'
-  ],
+  /* ── hosts common to every AO environment ─────────────── */
 
   extraStyle: [
     'https://fonts.googleapis.com',

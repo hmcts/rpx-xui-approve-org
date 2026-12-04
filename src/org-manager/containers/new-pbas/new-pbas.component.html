@@ -1,7 +1,7 @@
 <ng-container *ngIf="{org: orgs$ | async } as data">
   <app-identity-bar-component>
     <strong>{{data.org?.name}}</strong>
-    <span style="margin-left: 10px; display: inline-block" class="hmcts-badge">
+    <span class="hmcts-badge hmcts-badge--with-heading">
       Approved
     </span>
   </app-identity-bar-component>

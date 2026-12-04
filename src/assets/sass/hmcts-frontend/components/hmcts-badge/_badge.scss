@@ -18,6 +18,11 @@
     vertical-align: middle;
   }
 
+  .hmcts-badge--with-heading {
+    display: inline-block;
+    margin-left: 10px;
+  }
+
   .hmcts-badge--red {
     border-color: govuk-colour("red");
     color: govuk-colour("red");

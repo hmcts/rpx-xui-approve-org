@@ -3038,9 +3038,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hmcts/ccd-case-ui-toolkit@npm:7.4.27":
-  version: 7.4.27
-  resolution: "@hmcts/ccd-case-ui-toolkit@npm:7.4.27"
+"@hmcts/ccd-case-ui-toolkit@npm:7.4.27-replace-inline-styles":
+  version: 7.4.27-replace-inline-styles
+  resolution: "@hmcts/ccd-case-ui-toolkit@npm:7.4.27-replace-inline-styles"
   dependencies:
     "@edium/fsm": "npm:^3.0.2"
     "@hmcts/ccpay-web-component": "npm:6.5.28"
@@ -3087,7 +3087,7 @@ __metadata:
     rxjs-compat: ^6.6.7
     underscore: ^1.9.1
     zone.js: ^0.15.1
-  checksum: 10/44cbaf9a82b433ad5a2828103b864e618fd313aaddc2e91fdee69953b6e75bc98a219e7c6e4b938de0b314636fe9d00ae1b09b17bf7319fda08b8a4a285d718e
+  checksum: 10/81308bf26e2020344e08826a85084a3a9fa4d802599e86b9f364edd9bc3bed685ea43d82f5691633665fe591f40802bac0fdae3a2774ad02e1ef4aa555ae899d
   languageName: node
   linkType: hard
 
@@ -3197,9 +3197,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hmcts/rpx-xui-common-lib@npm:3.2.29":
-  version: 3.2.29
-  resolution: "@hmcts/rpx-xui-common-lib@npm:3.2.29"
+"@hmcts/rpx-xui-common-lib@npm:3.2.29-replace-inline-style":
+  version: 3.2.29-replace-inline-style
+  resolution: "@hmcts/rpx-xui-common-lib@npm:3.2.29-replace-inline-style"
   dependencies:
     govuk-frontend: "npm:5.13.0"
     tslib: "npm:^2.0.0"
@@ -3222,13 +3222,13 @@ __metadata:
     rpx-xui-translation: 1.2.19
     rxjs: ^7.8.1
     zone.js: ~0.15.1
-  checksum: 10/2d643470dfe839bed1814fda0d793b0c2d2fdf2e7c0b8b6ac009d72f0f2e4a5201313b362dbd4a137ce1fc949dbad0a8bc19036f0314222c69359cca4ddc019e
+  checksum: 10/acb93a38ec8539e843601628671b8230faaa9f54352907ff7332491a60917c60e79dc5cfc5b62005ecea2ff11e65746601e1124e5ef48a2d5c140eabb67cf25c
   languageName: node
   linkType: hard
 
-"@hmcts/rpx-xui-node-lib@npm:2.30.36":
-  version: 2.30.36
-  resolution: "@hmcts/rpx-xui-node-lib@npm:2.30.36"
+"@hmcts/rpx-xui-node-lib@npm:2.30.36-improved-csp":
+  version: 2.30.36-improved-csp
+  resolution: "@hmcts/rpx-xui-node-lib@npm:2.30.36-improved-csp"
   dependencies:
     "@dr.pogodin/csurf": "npm:^1.17.1"
     axios: "npm:^1.21.1"
@@ -3247,7 +3247,7 @@ __metadata:
     session-file-store: "npm:^1.5.0"
   peerDependencies:
     helmet: ^7.0.0
-  checksum: 10/127420a83844271ffb8def50aff367ad3c6f52663e483723e8fdb25bebe2a13aa8844c091973359f14f354e8626d07e538f0f310690cf7ec9426b21ac9690e0b
+  checksum: 10/44bb98800c0a97253a9a7792467eea05ae63a55009fce608910e980af8c2d4b3e19c24ddc65eb46b93e0dfc3a39b130bb371a13b3d8945eabc39598784de3860
   languageName: node
   linkType: hard
 
@@ -17067,12 +17067,12 @@ __metadata:
     "@babel/runtime": "npm:^8.0.0"
     "@eslint/js": "npm:^9.39.5"
     "@faker-js/faker": "npm:^10.4.0"
-    "@hmcts/ccd-case-ui-toolkit": "npm:7.4.27"
+    "@hmcts/ccd-case-ui-toolkit": "npm:7.4.27-replace-inline-styles"
     "@hmcts/nodejs-healthcheck": "npm:^1.8.6"
     "@hmcts/playwright-common": "npm:^1.1.3"
     "@hmcts/properties-volume": "npm:^1.4.1"
-    "@hmcts/rpx-xui-common-lib": "npm:3.2.29"
-    "@hmcts/rpx-xui-node-lib": "npm:2.30.36"
+    "@hmcts/rpx-xui-common-lib": "npm:3.2.29-replace-inline-style"
+    "@hmcts/rpx-xui-node-lib": "npm:2.30.36-improved-csp"
     "@microsoft/applicationinsights-web": "npm:^3.4.3"
     "@ng-idle/core": "npm:^16.0.0"
     "@ng-idle/keepalive": "npm:^16.0.0"
