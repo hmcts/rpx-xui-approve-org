@@ -107,6 +107,37 @@ Closure<Void> assertPerfettoArtifacts = { List<String> suites ->
     }
 }
 
+// CI failure intelligence reads build-summary.json (schema xui-ci-build-summary/v1) at the artifact root to learn which
+// suite reports this build was expected to produce, including suites that never ran. Non-blocking; no secrets in it.
+// scripts/write-build-summary.cjs allow-lists and validates every field and always exits 0.
+def writeBuildSummary = { String testType, List suites ->
+    try {
+        def lane = (env.BRANCH_NAME ?: '').startsWith('PR-') ? 'pr' : 'master'
+        def stages = [[name: "Functional tests (${testType})", result: currentBuild.currentResult ?: 'SUCCESS']]
+        withEnv([
+            "BUILD_SUMMARY_LANE=${lane}",
+            "BUILD_SUMMARY_SUITES=${groovy.json.JsonOutput.toJson(suites)}",
+            "BUILD_SUMMARY_STAGES=${groovy.json.JsonOutput.toJson(stages)}"
+        ]) {
+            sh 'node scripts/write-build-summary.cjs'
+        }
+        archiveArtifacts(allowEmptyArchive: false, artifacts: 'build-summary.json')
+    } catch (Exception e) {
+        if (e instanceof org.jenkinsci.plugins.workflow.steps.FlowInterruptedException) {
+            throw e
+        }
+        echo "[build-summary] Non-blocking: could not write build-summary.json: ${e.getClass().getName()}: ${e.getMessage()}"
+    }
+}
+
+def functionalBuildSummarySuites = { String testType ->
+    return [
+        [suite: "${testType}-api", evidence: "${playwrightApiReportDir}/ci-evidence/playwright.json"],
+        [suite: "${testType}-e2e", evidence: "${playwrightReportDir}/ci-evidence/playwright.json"],
+        [suite: "${testType}-integration", evidence: "${playwrightIntegrationReportDir}/ci-evidence/playwright.json"]
+    ]
+}
+
 def runPlaywrightFunctionalInParallel = { String environmentLabel ->
     stage("${environmentLabel} Functional Tests (Parallel)") {
         env.PLAYWRIGHT_FUNCTIONAL_PARALLEL_ALREADY_RUN = 'true'
@@ -299,6 +330,7 @@ withPipeline(type, product, component) {
 
     afterAlways('smoketest:demo') {
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/playwright.json'
+        steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/test-ledger.ndjson'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/test-results/perfetto*.json'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/traces/**/*'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/screenshots/**/*'
@@ -306,6 +338,7 @@ withPipeline(type, product, component) {
 
     afterAlways('smoketest:preview') {
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/playwright.json'
+        steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/test-ledger.ndjson'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/test-results/perfetto*.json'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/traces/**/*'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/screenshots/**/*'
@@ -328,7 +361,9 @@ withPipeline(type, product, component) {
 
     afterAlways('functionalTest:preview') {
 
+        writeBuildSummary('preview', functionalBuildSummarySuites('preview'))
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/playwright.json'
+        steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/test-ledger.ndjson'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/test-results/perfetto*.json'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/traces/**/*'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/screenshots/**/*'
@@ -394,6 +429,7 @@ withPipeline(type, product, component) {
 
     afterAlways('smoketest:aat') {
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/playwright.json'
+        steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/test-ledger.ndjson'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/test-results/perfetto*.json'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/traces/**/*'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/screenshots/**/*'
@@ -408,7 +444,9 @@ withPipeline(type, product, component) {
 
     afterAlways('functionalTest:aat') {
 
+        writeBuildSummary('aat', functionalBuildSummarySuites('aat'))
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/playwright.json'
+        steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/test-ledger.ndjson'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/test-results/perfetto*.json'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/traces/**/*'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/screenshots/**/*'
