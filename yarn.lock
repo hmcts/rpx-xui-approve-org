@@ -3038,13 +3038,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hmcts/ccd-case-ui-toolkit@npm:7.4.27-5630":
-  version: 7.4.27-5630
-  resolution: "@hmcts/ccd-case-ui-toolkit@npm:7.4.27-5630"
+"@hmcts/ccd-case-ui-toolkit@npm:7.4.28-5630-rc1":
+  version: 7.4.28-5630-rc1
+  resolution: "@hmcts/ccd-case-ui-toolkit@npm:7.4.28-5630-rc1"
   dependencies:
     "@edium/fsm": "npm:^3.0.2"
     "@hmcts/ccpay-web-component": "npm:6.5.28"
-    "@hmcts/media-viewer": "npm:4.2.49"
+    "@hmcts/media-viewer": "npm:4.2.49-5630"
     file-saver: "npm:^2.0.5"
     govuk-frontend: "npm:5.13.0"
     lz-string: "npm:^1.5.0"
@@ -3087,7 +3087,7 @@ __metadata:
     rxjs-compat: ^6.6.7
     underscore: ^1.9.1
     zone.js: ^0.15.1
-  checksum: 10/976adf28756d06fc2f6ba3e3991721b36fb04a4fa9a8b300e708f638391a835be89a669d13820c4bf57e8afb1a9ef73b3f9f4ffd3e95b3478131d17eda9d534c
+  checksum: 10/ab50134525d36d2621e3eeefc48451439adec4c406c2a336cb7a7f2aa97e9a6f36d28fd6403f842578b2688ea66f4c348f8086b8159f5b0e2ac14acf685ca550
   languageName: node
   linkType: hard
 
@@ -3105,9 +3105,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hmcts/media-viewer@npm:4.2.49":
-  version: 4.2.49
-  resolution: "@hmcts/media-viewer@npm:4.2.49"
+"@hmcts/media-viewer@npm:4.2.49-5630":
+  version: 4.2.49-5630
+  resolution: "@hmcts/media-viewer@npm:4.2.49-5630"
   dependencies:
     "@swimlane/ngx-datatable": "npm:^23.0.1"
     moment-timezone: "npm:^0.6.2"
@@ -3130,7 +3130,7 @@ __metadata:
     ngx-chips: 3.0.0
     rpx-xui-translation: 1.2.18
     rxjs: ^7.8.2
-  checksum: 10/e4d5e83230e00fa0f0d0f91bf3b6b6e8d7e526b29ca4f759c93a037bb6e9a7e5eb76dd24769f9a38f0302728033d10fd0d8c5769117e1abc0d7d10ab42290a6a
+  checksum: 10/b7dbadbe48f85612014cd759e5aca33b932da44111a4d347715982b16c6fc464d14a4d13b0308078eebf8d8740bd31da9f902f6188c69f07be4ae6b61e20a254
   languageName: node
   linkType: hard
 
@@ -17152,7 +17152,7 @@ __metadata:
     "@babel/runtime": "npm:^8.0.0"
     "@eslint/js": "npm:^9.39.5"
     "@faker-js/faker": "npm:^10.4.0"
-    "@hmcts/ccd-case-ui-toolkit": "npm:7.4.27-5630"
+    "@hmcts/ccd-case-ui-toolkit": "npm:7.4.28-5630-rc1"
     "@hmcts/nodejs-healthcheck": "npm:^1.8.6"
     "@hmcts/playwright-common": "npm:^1.1.3"
     "@hmcts/properties-volume": "npm:^1.4.1"
