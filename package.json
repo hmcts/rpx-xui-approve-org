@@ -225,5 +225,5 @@
     "unzipper": "0.12.5",
     "exceljs/uuid": "11.1.1"
   },
-  "packageManager": "yarn@4.9.2"
+  "packageManager": "yarn@4.19.0"
 }
