@@ -206,7 +206,7 @@
     "exceljs/uuid": "11.1.1",
     "archiver-utils@npm:^2.1.0": "npm:5.0.2",
     "archiver-utils@npm:^3.0.4": "npm:5.0.2",
-    "glob@npm:^10.0.0": "npm:glob@14.0.7",
+    "glob@npm:^10.0.0": "npm:glob@14.0.8",
     "shelljs": "^0.10.0",
     "unzipper": "0.12.5",
     "@azure/monitor-opentelemetry/@opentelemetry/instrumentation-http": "0.222.0"
