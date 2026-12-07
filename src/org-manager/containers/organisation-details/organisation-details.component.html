@@ -16,46 +16,52 @@
       </ng-container>
       <ng-template #showOrg>
           <nav class="hmcts-sub-navigation" aria-label="Sub navigation" *ngIf="showUserNavigation">
-            <ul class="hmcts-sub-navigation__list">
-              <li class="hmcts-sub-navigation__item">
-                <a *ngIf="!showUsers" class="hmcts-sub-navigation__link" aria-current="page">
+            <ul class="hmcts-sub-navigation__list" role="tablist">
+              <li class="hmcts-sub-navigation__item" role="presentation">
+                <button #organisationDetailsTab id="organisation-details-tab" class="hmcts-sub-navigation__link" type="button" role="tab"
+                  aria-controls="organisation-details-panel" [attr.aria-selected]="!showUsers"
+                  [attr.tabindex]="showUsers ? -1 : 0"
+                  (click)="showUsersTab(false)" (keydown)="onTabKeydown($event, organisationDetailsTab)">
                   Organisation details
-                </a>
-                <a  *ngIf="showUsers" class="hmcts-sub-navigation__link" (click)="showUsersTab(false)" [routerLink]="">
-                  Organisation details
-                </a>
+                </button>
               </li>
-              <li class="hmcts-sub-navigation__item">
-                <a *ngIf="showUsers" class="hmcts-sub-navigation__link" aria-current="page">
+              <li class="hmcts-sub-navigation__item" role="presentation">
+                <button #usersTab id="users-tab" class="hmcts-sub-navigation__link" type="button" role="tab"
+                  aria-controls="users-panel" [attr.aria-selected]="showUsers"
+                  [attr.tabindex]="showUsers ? 0 : -1"
+                  (click)="showUsersTab(true)" (keydown)="onTabKeydown($event, usersTab)">
                   Users
-                </a>
-                <a *ngIf="!showUsers" class="hmcts-sub-navigation__link" (click)="showUsersTab(true)" [routerLink]="">
-                  Users
-                </a>
+                </button>
               </li>
             </ul>
           </nav>
-          <ng-container *ngIf="showUsers; else showOrgDetails">
-            <ng-container *ngIf="data.userLists?.isError; else showUserLists">
-              <h2 class="govuk-heading-l">Sorry, there is a problem with the service</h2>
-              <p>Try again later.</p>
+          <div id="users-panel" [attr.role]="showUserNavigation ? 'tabpanel' : null"
+            [attr.aria-labelledby]="showUserNavigation ? 'users-tab' : null" [attr.tabindex]="showUserNavigation ? 0 : null" [hidden]="!showUsers">
+            <ng-container *ngIf="showUsers">
+              <ng-container *ngIf="data.userLists?.isError; else showUserLists">
+                <h2 class="govuk-heading-l">Sorry, there is a problem with the service</h2>
+                <p>Try again later.</p>
+              </ng-container>
+              <ng-template #showUserLists>
+                <h1 class="govuk-heading-xl">Users</h1>
+                <h3 class="govuk-heading-s" *ngIf="!data.userLists?.users">Loading...</h3>
+                <xuilib-user-list  *ngIf="data.userLists?.users && pageTotalSize" [users]="data.userLists.users" (userClick)="onShowUserDetails($event)"
+                  [currentPageNumber]="currentPageNumber" (pageChange)="pageChange($event)" [pageTotalSize]="pageTotalSize">>
+                </xuilib-user-list>
+              </ng-template>
             </ng-container>
-            <ng-template #showUserLists>
-              <h1 class="govuk-heading-xl">Users</h1>
-              <h3 class="govuk-heading-s" *ngIf="!data.userLists?.users">Loading...</h3>
-              <xuilib-user-list  *ngIf="data.userLists?.users && pageTotalSize" [users]="data.userLists.users" (userClick)="onShowUserDetails($event)"
-                [currentPageNumber]="currentPageNumber" (pageChange)="pageChange($event)" [pageTotalSize]="pageTotalSize">>
-              </xuilib-user-list>
-            </ng-template>
-          </ng-container>
-          <ng-template #showOrgDetails>
-            <app-org-details-info *ngIf="newRegisterOrg" [org]="data.org" [orgDeletable]="organisationDeletable" [orgTypes]="organisationTypes" (approveEvent)="approveOrganisation($event)"
-              (deleteEvent)="deleteOrganisation($event)" (reviewEvent)="reviewOrganisation($event)">
-            </app-org-details-info>
-            <app-org-details-info-old *ngIf="!newRegisterOrg" [org]="data.org" [orgDeletable]="organisationDeletable" (approveEvent)="approveOrganisation($event)"
-              (deleteEvent)="deleteOrganisation($event)" (reviewEvent)="reviewOrganisation($event)">
-            </app-org-details-info-old>
-          </ng-template>
+          </div>
+          <div id="organisation-details-panel" [attr.role]="showUserNavigation ? 'tabpanel' : null"
+            [attr.aria-labelledby]="showUserNavigation ? 'organisation-details-tab' : null" [attr.tabindex]="showUserNavigation ? 0 : null" [hidden]="showUsers">
+            <ng-container *ngIf="!showUsers">
+              <app-org-details-info *ngIf="newRegisterOrg" [org]="data.org" [orgDeletable]="organisationDeletable" [orgTypes]="organisationTypes" (approveEvent)="approveOrganisation($event)"
+                (deleteEvent)="deleteOrganisation($event)" (reviewEvent)="reviewOrganisation($event)">
+              </app-org-details-info>
+              <app-org-details-info-old *ngIf="!newRegisterOrg" [org]="data.org" [orgDeletable]="organisationDeletable" (approveEvent)="approveOrganisation($event)"
+                (deleteEvent)="deleteOrganisation($event)" (reviewEvent)="reviewOrganisation($event)">
+              </app-org-details-info-old>
+            </ng-container>
+          </div>
       </ng-template>
      </xuilib-hmcts-main-wrapper>
   </div>

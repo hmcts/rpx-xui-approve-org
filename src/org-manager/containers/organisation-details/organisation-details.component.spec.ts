@@ -186,6 +186,31 @@ describe('OrganisationDetailsComponent', () => {
     expect(component.showUsers).toBeTruthy();
   });
 
+  it('should expose accessible tabs and update selection with the keyboard', () => {
+    component.showUserNavigation = true;
+    fixture.detectChanges();
+
+    const tabs = fixture.nativeElement.querySelectorAll('[role="tab"]');
+    const organisationDetailsTab = tabs[0] as HTMLButtonElement;
+    const usersTab = tabs[1] as HTMLButtonElement;
+
+    expect(tabs.length).toBe(2);
+    expect(organisationDetailsTab.tagName).toBe('BUTTON');
+    expect(usersTab.tagName).toBe('BUTTON');
+    expect(organisationDetailsTab.getAttribute('aria-selected')).toBe('true');
+    expect(organisationDetailsTab.getAttribute('tabindex')).toBe('0');
+    expect(usersTab.getAttribute('aria-selected')).toBe('false');
+    expect(usersTab.getAttribute('tabindex')).toBe('-1');
+    expect(fixture.nativeElement.querySelectorAll('[role="tabpanel"]').length).toBe(2);
+
+    organisationDetailsTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+
+    expect(component.showUsers).toBeTrue();
+    expect(usersTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(usersTab);
+  });
+
   it('should return approve organisation link', () => {
     component.approveOrganisation(organisationVM);
     expect(mockedPBARouter.navigateByUrl).toHaveBeenCalled();

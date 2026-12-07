@@ -178,6 +178,43 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
     this.store.dispatch(new fromStore.ShowOrganisationDetailsUserTab({ orgId: this.organisationId, showUserTab: showUsers }));
   }
 
+  public onTabKeydown(event: KeyboardEvent, tab: HTMLButtonElement): void {
+    const tabs = Array.from(tab.parentElement?.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
+    const currentTabIndex = tabs.indexOf(tab);
+    if (currentTabIndex < 0 || !tabs.length) {
+      return;
+    }
+
+    let nextTabIndex: number;
+
+    switch (event.key) {
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        this.showUsersTab(tab.id === 'users-tab');
+        return;
+      case 'ArrowRight':
+        nextTabIndex = (currentTabIndex + 1) % tabs.length;
+        break;
+      case 'ArrowLeft':
+        nextTabIndex = (currentTabIndex - 1 + tabs.length) % tabs.length;
+        break;
+      case 'Home':
+        nextTabIndex = 0;
+        break;
+      case 'End':
+        nextTabIndex = tabs.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const nextTab = tabs[nextTabIndex];
+    this.showUsersTab(nextTab.id === 'users-tab');
+    nextTab.focus();
+  }
+
   public onShowUserDetails(user: User) {
     if (user) {
       this.store.dispatch(new fromStore.ShowUserDetails({ userDetails: user, isSuperUser: this.organisationAdminEmail === user.email, orgId: this.organisationId }));
