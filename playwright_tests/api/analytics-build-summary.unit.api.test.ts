@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,18 +50,26 @@ test.describe('build-summary.json', () => {
   });
 
   test('never copies unlisted environment values such as secrets', () => {
+    const previewUrl = new URL('https://h.example/');
+    previewUrl.username = randomUUID();
+    previewUrl.password = randomUUID();
+    const idamPassword = randomUUID();
+    const token = randomUUID();
     const summary = JSON.stringify(
       buildSummary({
         env: {
           BUILD_NUMBER: '1',
-          IDAM_PASSWORD: 'hunter2',
-          TOKEN: 'abc',
+          IDAM_PASSWORD: idamPassword,
+          TOKEN: token,
           GIT_COMMIT: 'not-a-sha',
-          PREVIEW_URL: 'https://user:pw@h.example/'
+          PREVIEW_URL: previewUrl.href
         }
       })
     );
-    expect(summary).not.toMatch(/hunter2|abc|user:pw|not-a-sha/);
+    expect(JSON.parse(summary)).not.toHaveProperty('preview');
+    expect(summary).not.toContain(idamPassword);
+    expect(summary).not.toContain(token);
+    expect(summary).not.toContain('not-a-sha');
   });
 
   test('lane is nightly for nightly jobs and master otherwise', () => {
