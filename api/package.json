@@ -12,6 +12,9 @@
     "test:watch": "FEATURE_APP_INSIGHTS_ENABLED=false npx mocha --config test/.mocharc.json -r dotenv-extended/config --watch --recursive --watch-extensions ts"
   },
   "private": true,
+  "dependencies": {
+    "source-map-support": "^0.5.19"
+  },
   "nyc": {
     "check-coverage": true,
     "per-file": true,

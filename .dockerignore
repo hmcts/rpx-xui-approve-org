@@ -2,6 +2,7 @@
 .github
 .angular
 .cache
+.yarn/cache
 .DS_Store
 .env
 .env.*
