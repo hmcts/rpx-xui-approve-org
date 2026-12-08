@@ -194,6 +194,7 @@ export function buildPlaywrightReporters(reportType: 'e2e' | 'api' | 'nightly' |
   const reporters: ReporterDescription[] = [
     [defaultReporter],
     ['./playwright_tests/common/reporters/flake-gate.reporter.cjs'],
+    ['./playwright_tests/common/reporters/test-ledger.reporter.cjs', { outputFolder: resolveReportRoot(reportType), repository: 'rpx-xui-approve-org' }],
     ['html', { outputFolder: resolveHtmlOutputFolder(reportType), open: 'never' }]
   ];
   if (process.env.PW_ENABLE_PERFETTO !== 'false') {
