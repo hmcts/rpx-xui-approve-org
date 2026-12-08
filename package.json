@@ -22,7 +22,7 @@
     "lint": "yarn lint:ng && yarn lint:node",
     "lint:ng": "yarn exec eslint src",
     "lint:node": "yarn exec eslint api",
-    "lint:reporting:scripts": "node --check scripts/run-playwright-accessibility.cjs && node --check scripts/run-playwright-a11y.cjs && node --check scripts/run-playwright-wave-a11y.cjs && node --check scripts/run-playwright-lighthouse-a11y.cjs && node --check playwright_tests/common/reporters/flake-gate.reporter.cjs && node --check playwright_tests/common/reporters/odhin-adaptive.reporter.cjs && node --check playwright_tests/common/reporters/odhin-progress.reporter.cjs && node --check playwright_tests/common/reporters/odhin-report-enhancer.cjs",
+    "lint:reporting:scripts": "node --check scripts/run-playwright-accessibility.cjs && node --check scripts/run-playwright-a11y.cjs && node --check scripts/run-playwright-wave-a11y.cjs && node --check scripts/run-playwright-lighthouse-a11y.cjs && node --check playwright_tests/common/reporters/flake-gate.reporter.cjs && node --check playwright_tests/common/reporters/test-ledger.reporter.cjs && node --check playwright_tests/common/analytics/testLedger.cjs && node --check playwright_tests/common/analytics/buildSummary.cjs && node --check scripts/write-build-summary.cjs && node --check playwright_tests/common/reporters/odhin-adaptive.reporter.cjs && node --check playwright_tests/common/reporters/odhin-progress.reporter.cjs && node --check playwright_tests/common/reporters/odhin-report-enhancer.cjs",
     "lint:test": "yarn exec eslint playwright_tests",
     "ng": "ng",
     "pre-push": "yarn lint && yarn build:prod && ng test organisation-manager --code-coverage",

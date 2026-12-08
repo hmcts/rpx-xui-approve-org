@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { recordServiceFailure } from '../common/analytics/serviceFailure';
 import { config } from '../config/config';
 import { completeIdamLogin } from './idamLogin';
 import { isRetryableSessionCaptureFailure, SESSION_CAPTURE_ATTEMPTS } from './sessionCaptureRetry';
@@ -370,6 +371,10 @@ async function getAuthenticationState(page: Page): Promise<AuthenticationState> 
     const response = await page.request.get(authCheckUrl, { failOnStatusCode: false });
     const body = (await response.text()).trim();
     const normalisedBody = body.toLowerCase();
+
+    if (response.status() >= 400) {
+      recordServiceFailure({ url: '/auth/isAuthenticated', method: 'GET', status: response.status() });
+    }
 
     if (response.status() !== 200) {
       return { authenticated: false, status: response.status(), body };
