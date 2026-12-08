@@ -118,6 +118,33 @@ Closure<Void> assertPerfettoArtifacts = { List<String> suites ->
     }
 }
 
+// CI failure intelligence reads build-summary.json (schema xui-ci-build-summary/v1) at the artifact root to learn which
+// suite reports this build was expected to produce, including suites that never ran. Non-blocking; no secrets in it.
+// scripts/write-build-summary.cjs allow-lists and validates every field and always exits 0.
+def writeNightlyBuildSummary = {
+    try {
+        def suites = [
+            [suite: 'nightly-api', evidence: "${playwrightApiReportDir}/ci-evidence/playwright.json"],
+            [suite: 'nightly-integration', evidence: 'functional-output/tests/playwright-integration/odhin-report/ci-evidence/playwright.json'],
+            [suite: 'nightly-crossbrowser', evidence: "${playwrightNightlyReportDir}/ci-evidence/playwright.json"]
+        ]
+        def stages = [[name: 'Nightly functional tests', result: currentBuild.currentResult ?: 'SUCCESS']]
+        withEnv([
+            'BUILD_SUMMARY_LANE=nightly',
+            "BUILD_SUMMARY_SUITES=${groovy.json.JsonOutput.toJson(suites)}",
+            "BUILD_SUMMARY_STAGES=${groovy.json.JsonOutput.toJson(stages)}"
+        ]) {
+            sh 'node scripts/write-build-summary.cjs'
+        }
+        archiveArtifacts(allowEmptyArchive: false, artifacts: 'build-summary.json')
+    } catch (Exception e) {
+        if (e instanceof org.jenkinsci.plugins.workflow.steps.FlowInterruptedException) {
+            throw e
+        }
+        echo "[build-summary] Non-blocking: could not write build-summary.json: ${e.getClass().getName()}: ${e.getMessage()}"
+    }
+}
+
 Closure<Void> runPlaywrightFunctionalInParallel = {
     stage('Nightly Functional Tests (Parallel)') {
         env.PLAYWRIGHT_FUNCTIONAL_PARALLEL_ALREADY_RUN = 'true'
@@ -270,7 +297,9 @@ withNightlyPipeline(type, product, component) {
     }
 
     afterAlways('fullFunctionalTest') {
+        writeNightlyBuildSummary()
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/playwright.json'
+        steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/playwright-*/odhin-report/ci-evidence/test-ledger.ndjson'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/test-results/perfetto*.json'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/traces/**/*'
         steps.archiveArtifacts allowEmptyArchive: true, artifacts: 'functional-output/tests/**/odhin-report/screenshots/**/*'

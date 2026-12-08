@@ -22,7 +22,7 @@
     "lint": "yarn lint:ng && yarn lint:node",
     "lint:ng": "yarn exec eslint src",
     "lint:node": "yarn exec eslint api",
-    "lint:reporting:scripts": "node --check scripts/run-playwright-accessibility.cjs && node --check scripts/run-playwright-a11y.cjs && node --check scripts/run-playwright-wave-a11y.cjs && node --check scripts/run-playwright-lighthouse-a11y.cjs && node --check playwright_tests/common/reporters/flake-gate.reporter.cjs && node --check playwright_tests/common/reporters/odhin-adaptive.reporter.cjs && node --check playwright_tests/common/reporters/odhin-progress.reporter.cjs && node --check playwright_tests/common/reporters/odhin-report-enhancer.cjs",
+    "lint:reporting:scripts": "node --check scripts/run-playwright-accessibility.cjs && node --check scripts/run-playwright-a11y.cjs && node --check scripts/run-playwright-wave-a11y.cjs && node --check scripts/run-playwright-lighthouse-a11y.cjs && node --check playwright_tests/common/reporters/flake-gate.reporter.cjs && node --check playwright_tests/common/reporters/test-ledger.reporter.cjs && node --check playwright_tests/common/analytics/testLedger.cjs && node --check playwright_tests/common/analytics/buildSummary.cjs && node --check scripts/write-build-summary.cjs && node --check playwright_tests/common/reporters/odhin-adaptive.reporter.cjs && node --check playwright_tests/common/reporters/odhin-progress.reporter.cjs && node --check playwright_tests/common/reporters/odhin-report-enhancer.cjs",
     "lint:test": "yarn exec eslint playwright_tests",
     "ng": "ng",
     "pre-push": "yarn lint && yarn build:prod && ng test organisation-manager --code-coverage",
@@ -201,7 +201,7 @@
     "webpack-node-externals": "^1.7.2"
   },
   "resolutions": {
-    "odhin-reports-playwright/axios": "0.35.0",
+    "odhin-reports-playwright/axios": "0.36.0",
     "archiver-utils@npm:^2.1.0": "npm:5.0.2",
     "archiver-utils@npm:^3.0.4": "npm:5.0.2",
     "minimist": "^1.2.8",
@@ -214,7 +214,7 @@
     "xml2js": "^0.6.2",
     "critters": "^0.0.25",
     "form-data": "^4.0.6",
-    "glob@npm:^10.0.0": "npm:glob@14.0.7",
+    "glob@npm:^10.0.0": "npm:glob@14.0.8",
     "unzipper@^0.10.11": "0.12.5",
     "tough-cookie": "^6.0.2",
     "@angular/platform-server": "^20.3.35",
@@ -225,5 +225,5 @@
     "unzipper": "0.12.5",
     "exceljs/uuid": "11.1.1"
   },
-  "packageManager": "yarn@4.9.2"
+  "packageManager": "yarn@4.19.0"
 }

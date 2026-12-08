@@ -8,6 +8,13 @@ import { __test__ as accessibilityTest } from '../helpers/accessibility';
 test.describe('accessibility evidence publisher', () => {
   const previousEvidenceDir = process.env.PW_A11Y_EVIDENCE_DIR;
 
+  test('rejects a missing or misspelled scanner selection', () => {
+    expect(() => accessibilityTest.resolveAccessibilityEngines('axee')).toThrow(/Unsupported accessibility engine/);
+    expect(() => accessibilityTest.resolveAccessibilityEngines(',')).toThrow(/No accessibility engines selected/);
+    expect(() => accessibilityTest.resolveAccessibilityEngines('all,axee')).toThrow(/Unsupported accessibility engine/);
+    expect(accessibilityTest.resolveAccessibilityEngines('wave,sr')).toEqual(['wave-like', 'screen-reader']);
+  });
+
   test.afterEach(() => {
     if (previousEvidenceDir === undefined) {
       delete process.env.PW_A11Y_EVIDENCE_DIR;
