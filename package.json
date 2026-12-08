@@ -214,7 +214,7 @@
     "xml2js": "^0.6.2",
     "critters": "^0.0.25",
     "form-data": "^4.0.6",
-    "glob@npm:^10.0.0": "npm:glob@14.0.7",
+    "glob@npm:^10.0.0": "npm:glob@14.0.8",
     "unzipper@^0.10.11": "0.12.5",
     "tough-cookie": "^6.0.2",
     "@angular/platform-server": "^20.3.35",
@@ -225,5 +225,5 @@
     "unzipper": "0.12.5",
     "exceljs/uuid": "11.1.1"
   },
-  "packageManager": "yarn@4.9.2"
+  "packageManager": "yarn@4.19.0"
 }
