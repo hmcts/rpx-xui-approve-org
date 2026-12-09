@@ -7,6 +7,19 @@ import { objectContainsOnlySafeCharacters } from '../lib/util';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
 
 const logger = log4jui.getLogger('return');
+const registrationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
+
+interface RegistrationSort {
+  field: 'name' | 'dateReceived' | 'status';
+  direction: 1 | -1;
+}
+
+interface RegistrationSortRow {
+  name?: string;
+  dateReceived?: string;
+  status?: string;
+  organisationIdentifier?: string;
+}
 
 /**
  * Handle Get Organisation Route
@@ -63,13 +76,13 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
   try {
     let responseData = null;
     const status = req.query.status;
-    const pageNumber = req.body.searchRequest.pagination_parameters.page_number;
-    const pageSize = req.body.searchRequest.pagination_parameters.page_size;
+    const { search_filter: searchFilter, pagination_parameters: pagination, sorting_parameters: sorting } = req.body.searchRequest;
+    const registrationSort = getRegistrationSort(status, sorting);
     let response = null;
     let organisationsUri;
     // Note: search_filter is not a parameter for the API, we handle filtering ourselves
-    if (!req.body.searchRequest.search_filter || req.body.searchRequest.search_filter === '') {
-      organisationsUri = getOrganisationPagingUri(status, pageNumber, pageSize);
+    if (!searchFilter && !registrationSort) {
+      organisationsUri = getOrganisationPagingUri(status, pagination.page_number, pagination.page_size);
       response = await req.http.get(organisationsUri);
       const organisationsList = response.data.organisations;
       responseData = response && response.data && response.data.organisations ?
@@ -84,16 +97,12 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
         organisationsUri = getOrganisationUri(status, null, null, null);
         response = await req.http.get(organisationsUri);
       }
-      let organisations;
-      if (response && response.data && response.data.organisations) {
-        organisations = response.data.organisations;
-      } else {
-        organisations = response;
-      }
+      const organisations = response?.data?.organisations ?? (registrationSort ? [] : response);
 
       if (organisations) {
-        const filteredOrganisations = filterOrganisations(organisations, req.body.searchRequest.search_filter);
-        responseData = createPaginatedResponse(req.body.searchRequest.pagination_parameters, filteredOrganisations);
+        const filteredOrganisations = filterOrganisations(organisations, searchFilter);
+        const orderedOrganisations = registrationSort ? sortRegistrations(filteredOrganisations, registrationSort) : filteredOrganisations;
+        responseData = createPaginatedResponse(pagination, orderedOrganisations);
       } else {
         responseData = { organisations: [], total_records: 0 };
       }
@@ -105,6 +114,39 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
   } catch (error) {
     logError(res, error);
   }
+}
+
+function getRegistrationSort(status: unknown, sorting: unknown): RegistrationSort | undefined {
+  if (status !== 'PENDING,REVIEW' || !Array.isArray(sorting)) {
+    return;
+  }
+
+  const [sort] = sorting;
+  if ((sort?.sort_by === 'name' || sort?.sort_by === 'dateReceived' || sort?.sort_by === 'status')
+    && (sort.sort_order === 'asc' || sort.sort_order === 'desc')) {
+    return { field: sort.sort_by, direction: sort.sort_order === 'asc' ? 1 : -1 };
+  }
+}
+
+function sortRegistrations(organisations: RegistrationSortRow[], { field, direction }: RegistrationSort): RegistrationSortRow[] {
+  return [...organisations].sort((left, right) => {
+    const comparison = field === 'dateReceived'
+      ? compareRegistrationDates(left.dateReceived, right.dateReceived, direction)
+      : direction * registrationTextCollator.compare(left[field] ?? '', right[field] ?? '');
+    return comparison || (left.organisationIdentifier ?? '').localeCompare(right.organisationIdentifier ?? '', 'en-GB');
+  });
+}
+
+function compareRegistrationDates(left: string | undefined, right: string | undefined, direction: number): number {
+  const leftTime = Date.parse(left ?? '');
+  const rightTime = Date.parse(right ?? '');
+  if (Number.isNaN(leftTime)) {
+    return Number.isNaN(rightTime) ? 0 : 1;
+  }
+  if (Number.isNaN(rightTime)) {
+    return -1;
+  }
+  return direction * (leftTime - rightTime);
 }
 
 export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest): AxiosPromise<any> {

@@ -1,8 +1,8 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { LoadingService } from '@hmcts/rpx-xui-common-lib';
-import { Observable, Subscription } from 'rxjs';
-import { take } from 'rxjs/operators';
+import { merge, Observable, Subject, Subscription } from 'rxjs';
+import { finalize, map, take, tap, withLatestFrom } from 'rxjs/operators';
 import { AppUtils } from '../../../app/utils/app-utils';
 import { SortOrder } from '../../../enums/sort-order';
 import { PaginationParameter } from '../../../models/common/pagination.model';
@@ -18,12 +18,14 @@ import { OrganisationService } from '../../services';
 })
 export abstract class OrganisationListComponent implements OnInit, OnDestroy {
   public searchString: string = '';
-  public sortedBy: SortField;
+  public sortedBy: SortField = { fieldName: 'organisationId', order: SortOrder.ASC };
   public pagination: PaginationParameter;
   public showSpinner$: Observable<boolean>;
   public organisationsLoaded: boolean = false;
+  protected readonly reloadResults = new Subject<void>();
   private organisationSearchSubscription: Subscription;
   private resetPaginationSubscription: Subscription;
+  private searchRequestSubscription?: Subscription;
 
   public view: string;
   public organisations: OrganisationVM[];
@@ -46,28 +48,30 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
       this.resetPaginationParameters();
     });
 
-    this.organisationSearchSubscription = this.organisationService.organisationSearchStringChange().subscribe(
-      (searchString) => {
-        this.sortedBy = {
-          fieldName: 'organisationId',
-          order: SortOrder.ASC
-        };
+    const searchChanges = this.organisationService.organisationSearchStringChange();
+    this.organisationSearchSubscription = merge(
+      searchChanges.pipe(tap((searchString) => {
         this.organisationsLoaded = false;
         this.sessionStorageService.setItem('searchString', searchString);
-        this.showSpinner$ = this.loadingService.isLoading;
-
-        const loadingToken = this.loadingService.register();
-        this.performSearchPagination(searchString).pipe(take(1)).subscribe((result) => {
-          this.loadingService.unregister(loadingToken);
+      })),
+      this.reloadResults.pipe(withLatestFrom(searchChanges), map(([, searchString]) => searchString))
+    ).subscribe((searchString) => {
+      this.showSpinner$ = this.loadingService.isLoading;
+      const loadingToken = this.loadingService.register();
+      this.searchRequestSubscription?.unsubscribe();
+      this.searchRequestSubscription = this.performSearchPagination(searchString).pipe(
+        take(1),
+        finalize(() => this.loadingService.unregister(loadingToken))
+      ).subscribe({
+        next: (result) => {
           this.organisations = AppUtils.mapOrganisations(result.organisations);
           this.organisationCount = result.total_records;
           this.organisationsLoaded = true;
           this.ref.detectChanges();
-        }, (error) => {
-          this.loadingService.unregister(loadingToken);
-          handleFatalErrors(error.status, this.router, WILDCARD_SERVICE_DOWN);
-        });
+        },
+        error: (error) => handleFatalErrors(error.status, this.router, WILDCARD_SERVICE_DOWN)
       });
+    });
 
     this.resetPaginationParameters();
     this.organisationService.setOrganisationSearchString(this.sessionStorageService.getItem('searchString'));
@@ -110,6 +114,7 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
   }
 
   public ngOnDestroy(): void {
+    this.searchRequestSubscription?.unsubscribe();
     if (this.organisationSearchSubscription) {
       this.organisationSearchSubscription.unsubscribe();
     }

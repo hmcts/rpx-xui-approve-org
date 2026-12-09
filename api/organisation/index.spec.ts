@@ -282,6 +282,66 @@ describe('organisation/index', () => {
       });
     });
 
+    describe('sorting New registrations', () => {
+      const registrations = [
+        { organisationIdentifier: 'REG04', name: 'zulu Firm', dateReceived: '2025-01-03T09:00:00Z', status: 'REVIEW' },
+        { organisationIdentifier: 'REG03', name: 'Beta Firm', status: 'PENDING' },
+        { organisationIdentifier: 'REG02', name: 'alpha Firm', dateReceived: '2025-01-02T09:00:00Z', status: 'PENDING' },
+        { organisationIdentifier: 'REG01', name: 'Alpha Firm', dateReceived: '2025-01-02T10:00:00+01:00', status: 'REVIEW' }
+      ];
+
+      const sortCases = [
+        { field: 'name', direction: 'asc', order: ['REG01', 'REG02', 'REG03', 'REG04'] },
+        { field: 'name', direction: 'desc', order: ['REG04', 'REG03', 'REG01', 'REG02'] },
+        { field: 'dateReceived', direction: 'asc', order: ['REG01', 'REG02', 'REG04', 'REG03'] },
+        { field: 'dateReceived', direction: 'desc', order: ['REG04', 'REG01', 'REG02', 'REG03'] },
+        { field: 'status', direction: 'asc', order: ['REG02', 'REG03', 'REG01', 'REG04'] },
+        { field: 'status', direction: 'desc', order: ['REG01', 'REG04', 'REG02', 'REG03'] }
+      ];
+
+      for (const { field, direction, order } of sortCases) {
+        it(`should sort the complete list by ${field} ${direction} before paginating`, async () => {
+          mockReq.query = { status: 'PENDING,REVIEW' };
+          const search = mockReq.body.searchRequest;
+          search.sorting_parameters = [{ sort_by: field, sort_order: direction }];
+          search.pagination_parameters.page_size = 2;
+          mockReq.http.get.resolves({ data: { organisations: registrations } });
+          const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+          for (const page of [1, 2]) {
+            search.pagination_parameters.page_number = page;
+            await postHandler(mockReq, mockRes);
+
+            expect(mockReq.http.get.lastCall.args[0]).to.equal(
+              'https://rd-professional-api.example.com/refdata/internal/v1/organisations?status=PENDING,REVIEW'
+            );
+            const result = mockRes.send.lastCall.args[0];
+            expect(result.total_records).to.equal(4);
+            expect(result.organisations.map(({ organisationIdentifier }) => organisationIdentifier)).to.deep.equal(
+              order.slice((page - 1) * 2, page * 2)
+            );
+          }
+        });
+      }
+
+      it('should retain the search filter when sorting', async () => {
+        mockReq.query = { status: 'PENDING,REVIEW' };
+        const search = mockReq.body.searchRequest;
+        search.search_filter = 'alpha';
+        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
+        const organisations = registrations.map((registration) => ({ ...registration, contactInformation: [] }));
+        mockReq.http.get.resolves({ data: { organisations } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+        await postHandler(mockReq, mockRes);
+
+        expect(mockRes.send).to.have.been.calledWith({
+          organisations: [organisations[3], organisations[2]],
+          total_records: 2
+        });
+      });
+    });
+
     it('should handle empty organisations response', async () => {
       mockReq.http.get.resolves({
         data: { organisations: null },

@@ -1,18 +1,30 @@
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { ExuiCommonLibModule } from '@hmcts/rpx-xui-common-lib';
+import { RpxTranslationService } from 'rpx-xui-translation';
+import { SessionStorageService } from '../../../shared/services/session-storage.service';
 import { OrganisationAddressComponent } from '../../components/organisation-address';
 import { OrganisationService } from '../../services';
 import { PendingOrganisationsComponent } from './pending-organisations.component';
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 
 describe('PendingOrganisationComponent', () => {
+  const url = 'api/organisations?status=PENDING,REVIEW';
+  const results = {
+    organisations: [{ organisationIdentifier: 'REG001', name: 'Example Firm', status: 'PENDING' }],
+    total_records: 12
+  };
   let component: PendingOrganisationsComponent;
   let fixture: ComponentFixture<PendingOrganisationsComponent>;
+  let http: HttpTestingController;
+  let storage: jasmine.SpyObj<SessionStorageService>;
+  const translationMockService = jasmine.createSpyObj('translationMockService', ['translate', 'getTranslation$']);
 
   beforeEach((() => {
+    storage = jasmine.createSpyObj<SessionStorageService>('SessionStorageService', ['getItem', 'setItem']);
+    storage.getItem.and.returnValue('');
     TestBed.configureTestingModule({
       declarations: [
         PendingOrganisationsComponent,
@@ -23,22 +35,92 @@ describe('PendingOrganisationComponent', () => {
         ExuiCommonLibModule],
       providers: [
         OrganisationService,
+        { provide: RpxTranslationService, useValue: translationMockService },
+        { provide: SessionStorageService, useValue: storage },
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting()
       ]
     }).compileComponents();
 
+    http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(PendingOrganisationsComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+    const request = http.expectOne(url);
+    expect(request.request.body.searchRequest.sorting_parameters).toEqual([{ sort_by: 'organisationId', sort_order: 'asc' }]);
+    request.flush(results);
   }));
+
+  afterEach(() => http.verify());
 
   it('should create component', () => {
     expect(component).toBeTruthy();
   });
 
-  it('should create component', () => {
+  it('should use the New registrations view', () => {
     expect(component.view).toBe('NEW');
+  });
+
+  for (const { label, field, firstOrder } of [
+    { label: 'Organisation', field: 'name', firstOrder: 'asc' },
+    { label: 'Date received', field: 'dateReceived', firstOrder: 'desc' },
+    { label: 'Status', field: 'status', firstOrder: 'asc' }
+  ]) {
+    it(`toggles ${label} and exposes the selected sort on its column header`, () => {
+      const table: HTMLTableElement = fixture.nativeElement.querySelector('.pending-organisations');
+      const button = Array.from(table.querySelectorAll<HTMLButtonElement>('thead button')).find((control) => control.textContent.includes(label));
+      expect(button).toBeDefined();
+      expect(table.querySelector('th[aria-sort]')).toBeNull();
+      const secondOrder = firstOrder === 'asc' ? 'desc' : 'asc';
+
+      for (const order of [firstOrder, secondOrder]) {
+        button.click();
+        fixture.detectChanges();
+        expect(button.isConnected).toBeTrue();
+        const request = http.expectOne(url);
+        expect(request.request.body.searchRequest.sorting_parameters).toEqual([{ sort_by: field, sort_order: order }]);
+        request.flush(results);
+
+        const header = table.querySelector('th[aria-sort]');
+        expect(header?.contains(button)).toBeTrue();
+        expect(header?.getAttribute('aria-sort')).toBe(order === 'asc' ? 'ascending' : 'descending');
+        expect(button.querySelector('[aria-hidden="true"]')?.textContent.trim()).toBe(order === 'asc' ? '▼' : '▲');
+      }
+    });
+  }
+
+  it('sorts from page one with the submitted search and keeps the sort on later pages', () => {
+    TestBed.inject(OrganisationService).setOrganisationSearchString('Firm');
+    http.expectOne(url).flush(results);
+    component.onPaginationHandler(2);
+    http.expectOne(url).flush(results);
+    storage.getItem.and.returnValue('Unsubmitted draft');
+
+    component.sortBy('dateReceived');
+    const sortRequest = http.expectOne(url);
+    expect(sortRequest.request.body.searchRequest).toEqual({
+      search_filter: 'Firm',
+      pagination_parameters: { page_number: 1, page_size: 10 },
+      sorting_parameters: [{ sort_by: 'dateReceived', sort_order: 'desc' }]
+    });
+    sortRequest.flush(results);
+
+    component.onPaginationHandler(2);
+    const pageRequest = http.expectOne(url);
+    expect(pageRequest.request.body.searchRequest).toEqual({
+      search_filter: 'Firm',
+      pagination_parameters: { page_number: 2, page_size: 10 },
+      sorting_parameters: [{ sort_by: 'dateReceived', sort_order: 'desc' }]
+    });
+    pageRequest.flush(results);
+  });
+
+  it('cancels an earlier request when another sort is selected', () => {
+    component.sortBy('name');
+    const olderRequest = http.expectOne(url);
+    component.sortBy('status');
+    expect(olderRequest.cancelled).toBeTrue();
+    http.expectOne(url).flush(results);
   });
 });
 

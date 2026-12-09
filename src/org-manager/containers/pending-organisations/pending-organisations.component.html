@@ -8,11 +8,26 @@
   <table class="govuk-table pending-organisations" *ngIf="organisationCount; else noData">
     <thead class="govuk-table__head">
       <tr class="govuk-table__row">
-        <th class="govuk-table__header" scope="col">Organisation</th>
+        <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('name')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('name')">
+            Organisation
+            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('name') === 'descending' ? '▲' : '▼' }}</span>
+          </button>
+        </th>
         <th class="govuk-table__header" scope="col">Address</th>
         <th class="govuk-table__header" scope="col">Administrator</th>
-        <th class="govuk-table__header" scope="col">Date received</th>
-        <th class="govuk-table__header" scope="col">Status</th>
+        <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('dateReceived')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('dateReceived')">
+            Date received
+            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('dateReceived') === 'descending' ? '▲' : '▼' }}</span>
+          </button>
+        </th>
+        <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('status')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('status')">
+            Status
+            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('status') === 'descending' ? '▲' : '▼' }}</span>
+          </button>
+        </th>
         <th class="govuk-table__header" scope="col">
           <span class="govuk-visually-hidden">Actions</span>
         </th>

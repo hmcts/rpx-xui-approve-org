@@ -1,3 +1,5 @@
+@use 'govuk-frontend' as *;
+
 .govuk-table__cell {
   &:not(.no-wrap) {
     overflow-wrap: break-word;
@@ -36,4 +38,32 @@
     color: #383f43;
     background-color: #eeefef;
   }
+}
+
+.pending-organisations .registration-sort-button {
+  display: inline-flex;
+  align-items: baseline;
+  column-gap: 15px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+
+  &::before,
+  &::after {
+    content: none;
+  }
+
+  &:focus {
+    @include govuk-focused-text;
+  }
+}
+
+.registration-sort-arrow {
+  color: #231f20;
+  font-size: 16px;
 }
