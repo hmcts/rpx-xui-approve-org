@@ -7,16 +7,17 @@ import { objectContainsOnlySafeCharacters } from '../lib/util';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
 
 const logger = log4jui.getLogger('return');
-const registrationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
+const organisationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
 
-interface RegistrationSort {
-  field: 'name' | 'dateReceived' | 'status';
+interface OrganisationSort {
+  field: 'name' | 'dateReceived' | 'dateApproved' | 'status';
   direction: 1 | -1;
 }
 
-interface RegistrationSortRow {
+interface OrganisationSortRow {
   name?: string;
   dateReceived?: string;
+  dateApproved?: string;
   status?: string;
   organisationIdentifier?: string;
 }
@@ -77,31 +78,28 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
     let responseData = null;
     const status = req.query.status;
     const { search_filter: searchFilter, pagination_parameters: pagination, sorting_parameters: sorting } = req.body.searchRequest;
-    const registrationSort = getRegistrationSort(status, sorting);
-    let response = null;
-    let organisationsUri;
+    const organisationSort = getOrganisationSort(status, sorting);
     // Note: search_filter is not a parameter for the API, we handle filtering ourselves
-    if (!searchFilter && !registrationSort) {
-      organisationsUri = getOrganisationPagingUri(status, pagination.page_number, pagination.page_size);
-      response = await req.http.get(organisationsUri);
+    if (!searchFilter && !organisationSort) {
+      const organisationsUri = getOrganisationPagingUri(status, pagination.page_number, pagination.page_size);
+      const response = await req.http.get(organisationsUri);
       const organisationsList = response.data.organisations;
       responseData = response && response.data && response.data.organisations ?
         { organisations: organisationsList, total_records: response.headers.total_records } :
         { organisations: [], total_records: 0 };
     } else {
-      if (status && status === 'ACTIVE') {
-        // Note: Unsure whether or why getActiveOrganisations is needed as the below else will work for active
-        // May help improve performance so left as is
-        response = await getActiveOrganisations(req);
+      let organisations;
+      if (status === 'ACTIVE') {
+        organisations = await getActiveOrganisations(req);
       } else {
-        organisationsUri = getOrganisationUri(status, null, null, null);
-        response = await req.http.get(organisationsUri);
+        const organisationsUri = getOrganisationUri(status, null, null, null);
+        const response = await req.http.get(organisationsUri);
+        organisations = response?.data?.organisations ?? (organisationSort ? [] : response);
       }
-      const organisations = response?.data?.organisations ?? (registrationSort ? [] : response);
 
       if (organisations) {
         const filteredOrganisations = filterOrganisations(organisations, searchFilter);
-        const orderedOrganisations = registrationSort ? sortRegistrations(filteredOrganisations, registrationSort) : filteredOrganisations;
+        const orderedOrganisations = organisationSort ? sortOrganisations(filteredOrganisations, organisationSort) : filteredOrganisations;
         responseData = createPaginatedResponse(pagination, orderedOrganisations);
       } else {
         responseData = { organisations: [], total_records: 0 };
@@ -116,28 +114,33 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
   }
 }
 
-function getRegistrationSort(status: unknown, sorting: unknown): RegistrationSort | undefined {
-  if (status !== 'PENDING,REVIEW' || !Array.isArray(sorting)) {
+function getOrganisationSort(status: unknown, sorting: unknown): OrganisationSort | undefined {
+  if ((status !== 'PENDING,REVIEW' && status !== 'ACTIVE') || !Array.isArray(sorting)) {
     return;
   }
 
   const [sort] = sorting;
-  if ((sort?.sort_by === 'name' || sort?.sort_by === 'dateReceived' || sort?.sort_by === 'status')
+  // All rows in Active organisations have the same status, so the existing order works in both directions.
+  if (status === 'ACTIVE' && sort?.sort_by === 'status') {
+    return;
+  }
+  const dateField = status === 'ACTIVE' ? 'dateApproved' : 'dateReceived';
+  if ((sort?.sort_by === 'name' || sort?.sort_by === dateField || sort?.sort_by === 'status')
     && (sort.sort_order === 'asc' || sort.sort_order === 'desc')) {
     return { field: sort.sort_by, direction: sort.sort_order === 'asc' ? 1 : -1 };
   }
 }
 
-function sortRegistrations(organisations: RegistrationSortRow[], { field, direction }: RegistrationSort): RegistrationSortRow[] {
+function sortOrganisations(organisations: OrganisationSortRow[], { field, direction }: OrganisationSort): OrganisationSortRow[] {
   return [...organisations].sort((left, right) => {
-    const comparison = field === 'dateReceived'
-      ? compareRegistrationDates(left.dateReceived, right.dateReceived, direction)
-      : direction * registrationTextCollator.compare(left[field] ?? '', right[field] ?? '');
+    const comparison = field === 'dateReceived' || field === 'dateApproved'
+      ? compareDates(left[field], right[field], direction)
+      : direction * organisationTextCollator.compare(left[field] ?? '', right[field] ?? '');
     return comparison || (left.organisationIdentifier ?? '').localeCompare(right.organisationIdentifier ?? '', 'en-GB');
   });
 }
 
-function compareRegistrationDates(left: string | undefined, right: string | undefined, direction: number): number {
+function compareDates(left: string | undefined, right: string | undefined, direction: number): number {
   const leftTime = Date.parse(left ?? '');
   const rightTime = Date.parse(right ?? '');
   if (Number.isNaN(leftTime)) {
@@ -159,7 +162,7 @@ async function getActiveOrganisations(req: EnhancedRequest): Promise<any> {
   const response = await req.http.get(url);
   const chunkSize = 1000;
   const total_records = response.headers.total_records;
-  const counts = Math.floor(total_records / chunkSize) + 1;
+  const counts = Math.ceil(total_records / chunkSize);
   const organisationPromises = [];
   for (let i = 1; i <= counts; i++) {
     organisationPromises.push(getActiveOrganisation(i, chunkSize, req));

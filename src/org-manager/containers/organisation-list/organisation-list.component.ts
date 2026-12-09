@@ -13,16 +13,19 @@ import { handleFatalErrors, WILDCARD_SERVICE_DOWN } from '../../../shared/utils/
 import { OrganisationVM } from '../../models/organisation';
 import { OrganisationService } from '../../services';
 
+const DEFAULT_SORT_FIELD = 'organisationId';
+type OrganisationSortField = 'name' | 'dateReceived' | 'dateApproved' | 'status';
+
 @Component({
   template: ''
 })
 export abstract class OrganisationListComponent implements OnInit, OnDestroy {
   public searchString: string = '';
-  public sortedBy: SortField = { fieldName: 'organisationId', order: SortOrder.ASC };
+  public sortedBy: SortField = { fieldName: DEFAULT_SORT_FIELD, order: SortOrder.ASC };
   public pagination: PaginationParameter;
   public showSpinner$: Observable<boolean>;
   public organisationsLoaded: boolean = false;
-  protected readonly reloadResults = new Subject<void>();
+  private readonly reloadResults = new Subject<void>();
   private organisationSearchSubscription: Subscription;
   private resetPaginationSubscription: Subscription;
   private searchRequestSubscription?: Subscription;
@@ -108,8 +111,30 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
     };
   }
 
+  public sortBy(fieldName: OrganisationSortField): void {
+    let order = fieldName === 'dateReceived' || fieldName === 'dateApproved' ? SortOrder.DESC : SortOrder.ASC;
+    if (this.sortedBy.fieldName === fieldName) {
+      order = this.sortedBy.order === SortOrder.ASC ? SortOrder.DESC : SortOrder.ASC;
+    }
+    this.sortedBy = { fieldName, order };
+    this.pagination.page_number = 1;
+    this.reloadResults.next();
+  }
+
+  public ariaSort(fieldName: OrganisationSortField): 'ascending' | 'descending' | null {
+    if (this.sortedBy.fieldName !== fieldName) {
+      return null;
+    }
+    return this.sortedBy.order === SortOrder.ASC ? 'ascending' : 'descending';
+  }
+
   public onPaginationHandler(pageNumber: number): void {
     this.pagination.page_number = pageNumber;
+    if (this.view === 'NEW' || this.sortedBy.fieldName !== DEFAULT_SORT_FIELD) {
+      this.organisationsLoaded = false;
+      this.reloadResults.next();
+      return;
+    }
     this.organisationService.setOrganisationSearchString(this.sessionStorageService.getItem('searchString'));
   }
 
