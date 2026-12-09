@@ -5,10 +5,20 @@
   <table class="govuk-table" *ngIf="pendingPBAsCount; else noData">
     <thead class="govuk-table__head">
       <tr class="govuk-table__row">
-        <th class="govuk-table__header" scope="col">Organisation</th>
+        <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('organisationName')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('organisationName')">
+            Organisation
+            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('organisationName') === 'descending' ? '▲' : '▼' }}</span>
+          </button>
+        </th>
         <th class="govuk-table__header" scope="col">PBAs</th>
         <th class="govuk-table__header" scope="col">Administrator</th>
-        <th class="govuk-table__header" scope="col">Date received</th>
+        <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('dateReceived')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('dateReceived')">
+            Date received
+            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('dateReceived') === 'descending' ? '▲' : '▼' }}</span>
+          </button>
+        </th>
         <th class="govuk-table__header" scope="col">
           <span class="govuk-visually-hidden">Actions</span>
         </th>

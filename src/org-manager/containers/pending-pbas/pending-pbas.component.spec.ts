@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { ExuiCommonLibModule } from '@hmcts/rpx-xui-common-lib';
+import { RpxTranslationService } from 'rpx-xui-translation';
 import { of } from 'rxjs';
 import { OrganisationService, PbaService } from '../../services';
 import { PendingPBAsComponent } from './pending-pbas.component';
@@ -26,6 +27,7 @@ describe('PendingPBAsComponent', () => {
         ExuiCommonLibModule],
       providers: [
         { provide: PbaService, useValue: pbaServiceSpy },
+        { provide: RpxTranslationService, useValue: jasmine.createSpyObj('translationService', ['getTranslation$']) },
         OrganisationService,
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting()
@@ -64,5 +66,42 @@ describe('PendingPBAsComponent', () => {
       component.onPaginationHandler(3);
       expect(component.pagination.page_number).toEqual(3);
     });
+  });
+
+  it('uses the submitted search and keeps the selected sort across pages', () => {
+    pbaServiceSpy.searchPbasWithPagination.and.returnValue(of({
+      organisations: [{
+        organisationIdentifier: 'ORG123',
+        organisationName: 'Example firm',
+        superUser: { firstName: 'Example', lastName: 'Admin', email: 'admin@example.com' },
+        pbaNumbers: [{ pbaNumber: 'PBA1234567', dateCreated: '2025-01-01T12:00:00Z' }]
+      }],
+      total_records: 12
+    }));
+    fixture.detectChanges();
+    const lastSearch = () => pbaServiceSpy.searchPbasWithPagination.calls.mostRecent().args[0].searchRequest;
+    expect(lastSearch().sorting_parameters).toEqual([{ sort_by: 'organisationId', sort_order: 'asc' }]);
+    TestBed.inject(OrganisationService).setOrganisationSearchString('Example');
+    component.onPaginationHandler(2);
+
+    const table: HTMLTableElement = fixture.nativeElement.querySelector('.govuk-table');
+    const dateHeader = table.tHead.rows[0].cells[3];
+    const dateButton = dateHeader.querySelector('button');
+    dateButton.click();
+    fixture.detectChanges();
+    expect(dateButton.isConnected).toBeTrue();
+    expect(dateHeader.getAttribute('aria-sort')).toBe('descending');
+    expect(lastSearch()).toEqual({
+      search_filter: 'active',
+      drill_down_search: [{ field_name: 'pbaPendings', search_filter: 'Example' }],
+      sorting_parameters: [{ sort_by: 'dateReceived', sort_order: 'desc' }],
+      pagination_parameters: { page_number: 1, page_size: 10 }
+    });
+
+    component.onPaginationHandler(2);
+    expect(lastSearch().pagination_parameters.page_number).toBe(2);
+    expect(lastSearch().sorting_parameters).toEqual([{ sort_by: 'dateReceived', sort_order: 'desc' }]);
+    table.tHead.rows[0].cells[0].querySelector('button').click();
+    expect(lastSearch().sorting_parameters).toEqual([{ sort_by: 'organisationName', sort_order: 'asc' }]);
   });
 });
