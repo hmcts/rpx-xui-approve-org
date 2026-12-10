@@ -117,7 +117,7 @@ describe('OrganisationDetailsComponent', () => {
       ],
       imports: [StoreModule.forRoot({
         ...fromRoot.reducers,
-        feature: combineReducers(fromOrganisationPendingStore.reducers)
+        orgState: combineReducers(fromOrganisationPendingStore.reducers)
       }),
       ExuiCommonLibModule,
       RouterTestingModule,
@@ -164,18 +164,30 @@ describe('OrganisationDetailsComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('on go back to active org when the organisation is active', () => {
-    component.isActiveOrg = true;
-    // const response = new fromRoot.Go({ path: ['/active-organisation'] });
+  it('returns from Users to the same organisation details', () => {
+    component.showUsersTab(true);
+    expect(component.showUsers).toBeTrue();
+
     component.onGoBack();
-    expect(mockedPBARouter.navigateByUrl).toHaveBeenCalled();
+
+    expect(component.showUsers).toBeFalse();
+    expect(store.dispatch).toHaveBeenCalledWith(new fromOrganisationPendingStore.ShowOrganisationDetailsUserTab({
+      orgId: MOCKED_ORGANISATION.organisationIdentifier,
+      showUserTab: false
+    }));
+    expect(mockedPBARouter.navigateByUrl).not.toHaveBeenCalled();
   });
 
-  it('on go back to pending org when the organisation is not active', () => {
-    component.isActiveOrg = false;
-    // const response = new fromRoot.Go({ path: ['/pending-organisations'] });
+  it('returns from organisation details to the active list for an active organisation', () => {
+    component.isActiveOrg = true;
     component.onGoBack();
-    expect(mockedPBARouter.navigateByUrl).toHaveBeenCalled();
+    expect(mockedPBARouter.navigateByUrl).toHaveBeenCalledOnceWith('/active-organisation');
+  });
+
+  it('returns from organisation details to the pending list for a pending organisation', () => {
+    component.isActiveOrg = false;
+    component.onGoBack();
+    expect(mockedPBARouter.navigateByUrl).toHaveBeenCalledOnceWith('/pending-organisations');
   });
 
   it('should set showUsersTab to true or false', () => {
