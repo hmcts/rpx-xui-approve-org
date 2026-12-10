@@ -37,6 +37,7 @@ import * as tunnel from './lib/tunnel';
 import routes from './routes';
 import { AO_CSP } from './interfaces/csp-config';
 import errorHandler from './lib/error.handler';
+import { applyCspNonce } from './lib/csp';
 
 function loadIndexHtml(): string {
   // production build output
@@ -48,10 +49,6 @@ function loadIndexHtml(): string {
   return readFileSync(p, 'utf8');
 }
 const indexHtmlRaw = loadIndexHtml();
-
-function injectNonce(html: string, nonce: string): string {
-  return html.replace(/{{cspNonce}}/g, nonce);
-}
 
 export const app = express();
 
@@ -106,10 +103,25 @@ console.log(showFeature(FEATURE_HELMET_ENABLED));
 if (showFeature(FEATURE_HELMET_ENABLED)) {
   console.log('Helmet enabled');
   const helmetConfig = getConfigValue(HELMET);
-  if (helmetConfig && typeof helmetConfig === 'object') {
-    app.use(helmet(helmetConfig)); // use the configured rules
+
+  if (helmetConfig !== null && typeof helmetConfig === 'object') {
+    const helmetOptions = helmetConfig as NonNullable<Parameters<typeof helmet>[0]>;
+    const configuredCsp = helmetOptions.contentSecurityPolicy;
+    const reportOnlyCsp =
+      configuredCsp &&
+      typeof configuredCsp === 'object' &&
+      configuredCsp.reportOnly === true
+        ? configuredCsp
+        : false;
+
+    app.use(
+      helmet({
+        ...helmetOptions,
+        contentSecurityPolicy: reportOnlyCsp
+      })
+    );
   } else {
-    app.use(helmet()); // fall back to Helmet defaults
+    app.use(helmet({ contentSecurityPolicy: false }));
   }
   app.use(
     csp({
@@ -281,7 +293,7 @@ app.use('/api', csrfProtection, routes);
 // Serve /index.html through the same nonce injector
 // This is to ensure that <MC URL>/index.html works with CSP
 app.get('/index.html', (req, res) => {
-  const html = injectNonce(indexHtmlRaw, res.locals.cspNonce as string);
+  const html = applyCspNonce(indexHtmlRaw, res.locals.cspNonce as string);
   res
     .type('html')
     .set('Cache-Control', 'no-store, max-age=0')
@@ -294,7 +306,7 @@ app.use(
 );
 // Catch-all handler for every URL that the static middleware didn’t serve
 app.use('/{*splat}', (req, res) => {
-  const html = injectNonce(indexHtmlRaw, res.locals.cspNonce as string);
+  const html = applyCspNonce(indexHtmlRaw, res.locals.cspNonce as string);
   res.type('html').set('Cache-Control', 'no-store, max-age=0').send(html);
 });
 
