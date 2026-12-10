@@ -19,6 +19,7 @@ import { PBANumberModel } from '../pending-pbas/models';
 @Component({
   selector: 'app-change-details',
   templateUrl: './edit-details.component.html',
+  styleUrls: ['./edit-details.component.scss'],
   standalone: false
 })
 export class EditDetailsComponent implements OnInit, OnDestroy {
