@@ -1,4 +1,4 @@
-@use 'govuk-frontend' as *;
+@use 'govuk-frontend/dist/govuk/base' as *;
 
 .govuk-table .registration-sort-button {
   display: inline-flex;
