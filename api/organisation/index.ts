@@ -250,6 +250,7 @@ async function handlePutOrganisationRoute(req: EnhancedRequest, res: Response) {
     try {
       const putOrganisationsUrl = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations/${req.params.id}`;
       await req.http.put(putOrganisationsUrl, req.body);
+      activeSortCache.clear();
       res.status(200).send();
     } catch (error) {
       console.error(error);
@@ -276,6 +277,7 @@ async function handleDeleteOrganisationRoute(req: EnhancedRequest, res: Response
     try {
       const delOrganisationsUrl = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations/${req.params.id}`;
       await req.http.delete(delOrganisationsUrl, req.body);
+      activeSortCache.clear();
       res.status(200).send({ value: 'Resource deleted successfully' });
     } catch (error) {
       const statusCode = Number(error?.status) || 500;

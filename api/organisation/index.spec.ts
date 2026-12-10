@@ -466,6 +466,44 @@ describe('organisation/index', () => {
         expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[0]], total_records: 1 });
       });
 
+      for (const { method, before, after } of [
+        { method: 'put', before: firstChunk.slice(0, 1), after: firstChunk.slice(0, 2) },
+        { method: 'delete', before: firstChunk.slice(0, 2), after: firstChunk.slice(0, 1) }
+      ]) {
+        it(`should invalidate sorted results only after a successful organisation ${method}`, async () => {
+          let activeOrganisations = before;
+          mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
+          mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).callsFake(async () => ({
+            headers: { total_records: String(activeOrganisations.length) }
+          }));
+          mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).callsFake(async () => ({
+            data: { organisations: activeOrganisations }
+          }));
+          mockReq.http[method].onFirstCall().rejects({ status: 503, data: { message: 'Reference Data unavailable' } });
+          mockReq.http[method].onSecondCall().callsFake(async () => {
+            activeOrganisations = after;
+          });
+          const router = require('./index').default;
+          const postHandler = router.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+          const mutationHandler = router.stack.find((layer) => layer.route?.methods[method]).route.stack[0].handle;
+          const mutationRequest = { ...mockReq, params: { id: firstChunk[1].organisationIdentifier }, body: { status: 'ACTIVE' } };
+
+          await postHandler(mockReq, mockRes);
+          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: before, total_records: before.length });
+
+          await mutationHandler(mutationRequest, mockRes);
+          await postHandler(mockReq, mockRes);
+          expect(mockReq.http.get.callCount).to.equal(2);
+          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: before, total_records: before.length });
+
+          await mutationHandler(mutationRequest, mockRes);
+          expect(mockRes.status.lastCall.args[0]).to.equal(200);
+          await postHandler(mockReq, mockRes);
+          expect(mockReq.http.get.callCount).to.equal(4);
+          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: after, total_records: after.length });
+        });
+      }
+
       it('should leave authorization to Reference Data for users without the prd-admin role', async () => {
         mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'asc' }];
         mockReq.http.get.resolves({ data: { organisations: [firstChunk[0]] }, headers: { total_records: '1' } });
