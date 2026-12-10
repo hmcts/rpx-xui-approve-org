@@ -68,7 +68,7 @@ describe('PendingPBAsComponent', () => {
     });
   });
 
-  it('uses the submitted search and keeps the selected sort across pages', () => {
+  it('keeps the sort across pages and restores the default pending-PBA search on Reset', () => {
     pbaServiceSpy.searchPbasWithPagination.and.returnValue(of({
       organisations: [{
         organisationIdentifier: 'ORG123',
@@ -81,7 +81,8 @@ describe('PendingPBAsComponent', () => {
     fixture.detectChanges();
     const lastSearch = () => pbaServiceSpy.searchPbasWithPagination.calls.mostRecent().args[0].searchRequest;
     expect(lastSearch().sorting_parameters).toEqual([{ sort_by: 'organisationId', sort_order: 'asc' }]);
-    TestBed.inject(OrganisationService).setOrganisationSearchString('Example');
+    const service = TestBed.inject(OrganisationService);
+    service.setOrganisationSearchString('Example');
     component.onPaginationHandler(2);
 
     const table: HTMLTableElement = fixture.nativeElement.querySelector('.govuk-table');
@@ -103,5 +104,16 @@ describe('PendingPBAsComponent', () => {
     expect(lastSearch().sorting_parameters).toEqual([{ sort_by: 'dateReceived', sort_order: 'desc' }]);
     table.tHead.rows[0].cells[0].querySelector('button').click();
     expect(lastSearch().sorting_parameters).toEqual([{ sort_by: 'organisationName', sort_order: 'asc' }]);
+
+    service.resetPaginationParameters(true);
+    service.setOrganisationSearchString('');
+    fixture.detectChanges();
+    expect(lastSearch()).toEqual({
+      search_filter: 'active',
+      drill_down_search: undefined,
+      sorting_parameters: [{ sort_by: 'organisationId', sort_order: 'asc' }],
+      pagination_parameters: { page_number: 1, page_size: 10 }
+    });
+    expect(table.querySelector('th[aria-sort]')).toBeNull();
   });
 });

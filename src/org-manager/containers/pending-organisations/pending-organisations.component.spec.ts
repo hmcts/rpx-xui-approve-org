@@ -122,5 +122,32 @@ describe('PendingOrganisationComponent', () => {
     expect(olderRequest.cancelled).toBeTrue();
     http.expectOne(url).flush(results);
   });
+
+  it('restores the default order and cancels the sorted request on Reset', () => {
+    const service = TestBed.inject(OrganisationService);
+    component.sortBy('dateReceived');
+    http.expectOne(url).flush(results);
+    service.resetPaginationParameters();
+    service.setOrganisationSearchString('Firm');
+    const search = http.expectOne(url);
+    expect(search.request.body.searchRequest.sorting_parameters).toEqual([{ sort_by: 'dateReceived', sort_order: 'desc' }]);
+    search.flush(results);
+
+    component.onPaginationHandler(2);
+    const sortedPage = http.expectOne(url);
+    service.resetPaginationParameters(true);
+    service.setOrganisationSearchString('');
+
+    expect(sortedPage.cancelled).toBeTrue();
+    const reset = http.expectOne(url);
+    expect(reset.request.body.searchRequest).toEqual({
+      search_filter: '',
+      sorting_parameters: [{ sort_by: 'organisationId', sort_order: 'asc' }],
+      pagination_parameters: { page_number: 1, page_size: 10 }
+    });
+    reset.flush(results);
+    expect(storage.setItem.calls.mostRecent().args).toEqual(['searchString', '']);
+    expect(fixture.nativeElement.querySelector('th[aria-sort]')).toBeNull();
+  });
 });
 

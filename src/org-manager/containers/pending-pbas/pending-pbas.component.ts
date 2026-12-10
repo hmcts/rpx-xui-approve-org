@@ -49,8 +49,8 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
   }
 
   private loadPendingPBAs(): void {
-    this.resetPaginationSubscription = this.organisationService.paginationParametersReset().subscribe(() => {
-      this.resetPaginationParameters();
+    this.resetPaginationSubscription = this.organisationService.paginationParametersReset().subscribe(({ resetSort }) => {
+      this.resetPaginationParameters(resetSort);
     });
 
     const searchChanges = this.organisationService.organisationSearchStringChange();
@@ -120,11 +120,14 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
     return { ...this.pagination };
   }
 
-  public resetPaginationParameters(): void {
+  public resetPaginationParameters(resetSort = false): void {
     this.pagination = {
       page_number: 1,
       page_size: 10
     };
+    if (resetSort) {
+      this.sortedBy = { fieldName: DEFAULT_SORT_FIELD, order: SortOrder.ASC };
+    }
   }
 
   public onPaginationHandler(pageNumber: number): void {

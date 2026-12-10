@@ -47,8 +47,8 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
   }
 
   private loadOrganisations(): void {
-    this.resetPaginationSubscription = this.organisationService.paginationParametersReset().subscribe(() => {
-      this.resetPaginationParameters();
+    this.resetPaginationSubscription = this.organisationService.paginationParametersReset().subscribe(({ resetSort }) => {
+      this.resetPaginationParameters(resetSort);
     });
 
     const searchChanges = this.organisationService.organisationSearchStringChange();
@@ -104,11 +104,14 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
     return { ...this.pagination };
   }
 
-  public resetPaginationParameters(): void {
+  public resetPaginationParameters(resetSort = false): void {
     this.pagination = {
       page_number: 1,
       page_size: 10
     };
+    if (resetSort) {
+      this.sortedBy = { fieldName: DEFAULT_SORT_FIELD, order: SortOrder.ASC };
+    }
   }
 
   public sortBy(fieldName: OrganisationSortField): void {
