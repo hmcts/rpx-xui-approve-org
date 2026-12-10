@@ -11,7 +11,7 @@ const logger = log4jui.getLogger('return');
 const organisationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
 const activeSortCacheTtlMs = 60_000;
 const activeSortCacheLimit = 10;
-const activeSortCache = new Map<string, { organisations: Promise<OrganisationSortRow[]>; expiresAt: number }>();
+const activeSortCache = new Map<string, ActiveOrganisationCacheEntry>();
 
 interface OrganisationSort {
   field: 'name' | 'dateReceived' | 'dateApproved' | 'status';
@@ -24,6 +24,12 @@ interface OrganisationSortRow {
   dateApproved?: string;
   status?: string;
   organisationIdentifier?: string;
+}
+
+interface ActiveOrganisationCacheEntry {
+  organisations: Promise<OrganisationSortRow[]>;
+  expiresAt: number;
+  sorted?: { criteria: string; organisations: OrganisationSortRow[] };
 }
 
 /**
@@ -160,41 +166,51 @@ function compareDates(left: string | undefined, right: string | undefined, direc
 }
 
 async function getSortedActiveOrganisations(req: EnhancedRequest, searchFilter: string, sort: OrganisationSort): Promise<OrganisationSortRow[]> {
-  const loadOrganisations = async () => {
-    const organisations = await getActiveOrganisations(req);
-    return sortOrganisations(filterOrganisations(organisations, searchFilter), sort);
-  };
+  const filterAndSort = (organisations: OrganisationSortRow[]) => sortOrganisations(filterOrganisations(organisations, searchFilter), sort);
   const user = req.session?.passport?.user;
   const roles = user?.userinfo?.roles;
   const token = user?.tokenset?.accessToken;
-  // Match the Reference Data role and scope each entry to the session, token, filter and sort.
+  // Match the Reference Data role and scope each dataset to the session and token.
   if (!Array.isArray(roles) || !roles.includes('prd-admin') || !req.sessionID || typeof token !== 'string' || !token) {
-    return loadOrganisations();
+    return filterAndSort(await getActiveOrganisations(req));
   }
 
-  const key = createHash('sha256').update(JSON.stringify([req.sessionID, token, searchFilter || '', sort.field, sort.direction])).digest('hex');
+  const key = createHash('sha256').update(JSON.stringify([req.sessionID, token])).digest('hex');
+  const entry = getActiveOrganisationCacheEntry(req, key);
+  const organisations = await entry.organisations;
+  const criteria = JSON.stringify([searchFilter || '', sort.field, sort.direction]);
+  // Keep the latest ordered result so paging with the same criteria can reuse it.
+  if (entry.sorted?.criteria !== criteria) {
+    entry.sorted = { criteria, organisations: filterAndSort(organisations) };
+  }
+  return entry.sorted.organisations;
+}
+
+function getActiveOrganisationCacheEntry(req: EnhancedRequest, key: string): ActiveOrganisationCacheEntry {
   const cached = activeSortCache.get(key);
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.organisations;
+    return cached;
   }
 
   // Share the in-flight fetch. The freshness window starts once the results are ready.
+  const entry: ActiveOrganisationCacheEntry = {
+    expiresAt: Infinity,
+    organisations: getActiveOrganisations(req).then((organisations) => {
+      entry.expiresAt = Date.now() + activeSortCacheTtlMs;
+      return organisations;
+    }).catch((error) => {
+      if (activeSortCache.get(key) === entry) {
+        activeSortCache.delete(key);
+      }
+      throw error;
+    })
+  };
   activeSortCache.delete(key);
-  const entry = { organisations: loadOrganisations(), expiresAt: Infinity };
   activeSortCache.set(key, entry);
   if (activeSortCache.size > activeSortCacheLimit) {
     activeSortCache.delete(activeSortCache.keys().next().value);
   }
-  try {
-    const organisations = await entry.organisations;
-    entry.expiresAt = Date.now() + activeSortCacheTtlMs;
-    return organisations;
-  } catch (error) {
-    if (activeSortCache.get(key) === entry) {
-      activeSortCache.delete(key);
-    }
-    throw error;
-  }
+  return entry;
 }
 
 export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest): AxiosPromise<any> {

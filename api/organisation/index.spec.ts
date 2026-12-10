@@ -382,6 +382,40 @@ describe('organisation/index', () => {
         expect(mockReq.http.get.callCount).to.equal(3);
       });
 
+      it('should reuse the same Active dataset when the sort or search filter changes', async () => {
+        const search = mockReq.body.searchRequest;
+        const newest = {
+          ...firstChunk[0],
+          organisationIdentifier: 'ORG1000',
+          name: 'Zulu firm',
+          dateApproved: '2025-01-02T09:00:00Z',
+          contactInformation: []
+        };
+        mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves({ headers: { total_records: '1001' } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves({ data: { organisations: firstChunk } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=2&size=1000&status=ACTIVE`).resolves({ data: { organisations: [newest] } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+        const newestFirst = [newest, ...firstChunk.slice(0, 9)];
+
+        search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'desc' }];
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: newestFirst, total_records: 1001 });
+        expect(mockReq.http.get.callCount).to.equal(3);
+
+        search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'asc' }];
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(0, 10), total_records: 1001 });
+
+        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'desc' }];
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: newestFirst, total_records: 1001 });
+
+        search.search_filter = 'example';
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(0, 10), total_records: 1000 });
+        expect(mockReq.http.get.callCount).to.equal(3);
+      });
+
       it('should use the default Reference Data page and ordering for Reset with a cached sort', async () => {
         const search = mockReq.body.searchRequest;
         search.sorting_parameters = [{ sort_by: 'name', sort_order: 'desc' }];
@@ -407,41 +441,32 @@ describe('organisation/index', () => {
         expect(mockRes.send.lastCall.args[0]).to.deep.equal(defaultPage);
       });
 
-      it('should keep results separate when the search, sort, session or token changes', async () => {
-        const search = mockReq.body.searchRequest;
-        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
-        const organisation = { ...firstChunk[0], contactInformation: [] };
-        mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves({ headers: { total_records: '1' } });
-        mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves({ data: { organisations: [organisation] } });
-        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
-
-        await postHandler(mockReq, mockRes);
-
-        search.search_filter = 'different firm';
-        await postHandler(mockReq, mockRes);
-        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [], total_records: 0 });
-        expect(mockReq.http.get.callCount).to.equal(4);
-
-        search.search_filter = '';
-        search.sorting_parameters[0].sort_order = 'desc';
-        await postHandler(mockReq, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(6);
-
-        await postHandler({ ...mockReq, sessionID: 'another-session' }, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(8);
-
-        mockReq.session.passport.user.tokenset.accessToken = 'refreshed-token';
-        await postHandler(mockReq, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(10);
-      });
-
-      it('should share a pending fetch and fetch again after the cache expires', async () => {
-        const clock = sinon.useFakeTimers({ toFake: ['Date'] });
+      it('should keep cached datasets separate by session and token', async () => {
         mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
         mockReq.http.get.resolves({ data: { organisations: [firstChunk[0]] }, headers: { total_records: '1' } });
         const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
 
-        await Promise.all([postHandler(mockReq, mockRes), postHandler({ ...mockReq }, mockRes)]);
+        await postHandler(mockReq, mockRes);
+        expect(mockReq.http.get.callCount).to.equal(2);
+
+        await postHandler({ ...mockReq, sessionID: 'another-session' }, mockRes);
+        expect(mockReq.http.get.callCount).to.equal(4);
+
+        mockReq.session.passport.user.tokenset.accessToken = 'refreshed-token';
+        await postHandler(mockReq, mockRes);
+        expect(mockReq.http.get.callCount).to.equal(6);
+      });
+
+      it('should share a pending fetch across different sorts and fetch again after the cache expires', async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['Date'] });
+        const search = mockReq.body.searchRequest;
+        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
+        mockReq.http.get.resolves({ data: { organisations: [firstChunk[0]] }, headers: { total_records: '1' } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+        const firstSort = postHandler(mockReq, mockRes);
+        search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'desc' }];
+        await Promise.all([firstSort, postHandler({ ...mockReq }, mockRes)]);
         expect(mockReq.http.get.callCount).to.equal(2);
 
         clock.tick(59_999);
