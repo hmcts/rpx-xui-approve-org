@@ -25,6 +25,7 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
   public pagination: PaginationParameter;
   public showSpinner$: Observable<boolean>;
   public organisationsLoaded: boolean = false;
+  public sortLoading = false;
   private readonly reloadResults = new Subject<void>();
   private organisationSearchSubscription: Subscription;
   private resetPaginationSubscription: Subscription;
@@ -55,6 +56,7 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
     this.organisationSearchSubscription = merge(
       searchChanges.pipe(tap((searchString) => {
         this.organisationsLoaded = false;
+        this.sortLoading = false;
         this.sessionStorageService.setItem('searchString', searchString);
       })),
       this.reloadResults.pipe(withLatestFrom(searchChanges), map(([, searchString]) => searchString))
@@ -70,6 +72,7 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
           this.organisations = AppUtils.mapOrganisations(result.organisations);
           this.organisationCount = result.total_records;
           this.organisationsLoaded = true;
+          this.sortLoading = false;
           this.ref.detectChanges();
         },
         error: (error) => handleFatalErrors(error.status, this.router, WILDCARD_SERVICE_DOWN)
@@ -121,6 +124,7 @@ export abstract class OrganisationListComponent implements OnInit, OnDestroy {
     }
     this.sortedBy = { fieldName, order };
     this.pagination.page_number = 1;
+    this.sortLoading = true;
     this.reloadResults.next();
   }
 

@@ -93,10 +93,21 @@ describe('PendingOrganisationComponent', () => {
     TestBed.inject(OrganisationService).setOrganisationSearchString('Firm');
     http.expectOne(url).flush(results);
     component.onPaginationHandler(2);
-    http.expectOne(url).flush(results);
+    http.expectOne(url).flush({ ...results, organisations: [{ ...results.organisations[0], name: 'Page two Firm' }] });
     storage.getItem.and.returnValue('Unsubmitted draft');
 
-    component.sortBy('dateReceived');
+    const table: HTMLTableElement = fixture.nativeElement.querySelector('.pending-organisations');
+    const button = table.tHead.rows[0].cells[3].querySelector('button');
+    expect(table.tBodies[0].textContent).toContain('Page two Firm');
+    expect(fixture.nativeElement.querySelector('.hmcts-pagination__item--active')?.textContent.trim()).toBe('2');
+    button.focus();
+    button.click();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(button);
+    expect(table.tBodies[0].rows.length).toBe(0);
+    expect(table.tBodies[0].getAttribute('aria-busy')).toBe('true');
+    expect(fixture.nativeElement.querySelector('xuilib-hmcts-pagination')).toBeNull();
+
     const sortRequest = http.expectOne(url);
     expect(sortRequest.request.body.searchRequest).toEqual({
       search_filter: 'Firm',
@@ -104,6 +115,10 @@ describe('PendingOrganisationComponent', () => {
       sorting_parameters: [{ sort_by: 'dateReceived', sort_order: 'desc' }]
     });
     sortRequest.flush(results);
+    expect(document.activeElement).toBe(button);
+    expect(table.tBodies[0].textContent).toContain('Example Firm');
+    expect(table.tBodies[0].getAttribute('aria-busy')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.hmcts-pagination__item--active')?.textContent.trim()).toBe('1');
 
     component.onPaginationHandler(2);
     const pageRequest = http.expectOne(url);

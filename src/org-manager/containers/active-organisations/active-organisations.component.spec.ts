@@ -63,6 +63,8 @@ describe('Active Organisation', () => {
     const initialRequest = http.expectOne(url);
     expect(initialRequest.request.body.searchRequest.sorting_parameters).toEqual([{ sort_by: 'organisationId', sort_order: 'asc' }]);
     initialRequest.flush(results);
+    component.onPaginationHandler(2);
+    http.expectOne(url).flush({ ...results, organisations: [{ ...results.organisations[0], name: 'Page two firm' }] });
 
     const table: HTMLTableElement = fixture.nativeElement.querySelector('.active-organisations');
     const cells = table.tBodies[0].rows[0].cells;
@@ -70,10 +72,25 @@ describe('Active Organisation', () => {
 
     const approvedHeader = table.tHead.rows[0].cells[3];
     expect(approvedHeader.textContent).toContain('Date approved');
-    approvedHeader.querySelector('button').click();
+    expect(table.tBodies[0].textContent).toContain('Page two firm');
+    expect(fixture.nativeElement.querySelector('.hmcts-pagination__item--active')?.textContent.trim()).toBe('2');
+    const button = approvedHeader.querySelector('button');
+    button.focus();
+    button.click();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(button);
+    expect(table.tBodies[0].rows.length).toBe(0);
+    expect(table.tBodies[0].getAttribute('aria-busy')).toBe('true');
+    expect(fixture.nativeElement.querySelector('xuilib-hmcts-pagination')).toBeNull();
+
     const sortedRequest = http.expectOne(url);
     expect(sortedRequest.request.body.searchRequest.sorting_parameters).toEqual([{ sort_by: 'dateApproved', sort_order: 'desc' }]);
+    expect(sortedRequest.request.body.searchRequest.pagination_parameters.page_number).toBe(1);
     sortedRequest.flush(results);
+    expect(document.activeElement).toBe(button);
+    expect(table.tBodies[0].textContent).toContain('Example firm');
+    expect(table.tBodies[0].getAttribute('aria-busy')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.hmcts-pagination__item--active')?.textContent.trim()).toBe('1');
     expect(approvedHeader.getAttribute('aria-sort')).toBe('descending');
 
     component.onPaginationHandler(2);

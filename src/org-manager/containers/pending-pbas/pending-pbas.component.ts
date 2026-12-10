@@ -34,6 +34,7 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
   public pendingPBAsCount: number;
   public view: string = 'pending';
   public pbasLoaded: boolean = false;
+  public sortLoading = false;
   public orgsWithPendingPBAs: RenderableOrganisation[];
 
   constructor(
@@ -56,6 +57,7 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
     const searchChanges = this.organisationService.organisationSearchStringChange();
     this.organisationSearchSubscription = merge(
       searchChanges.pipe(tap((searchString) => {
+        this.sortLoading = false;
         this.sessionStorageService.setItem('searchString', searchString);
       })),
       this.reloadResults.pipe(withLatestFrom(searchChanges), map(([, searchString]) => searchString))
@@ -81,6 +83,7 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
           });
           this.pendingPBAsCount = result.total_records;
           this.pbasLoaded = true;
+          this.sortLoading = false;
         },
         error: (error) => handleFatalErrors(error.status, this.router, WILDCARD_SERVICE_DOWN)
       });
@@ -146,6 +149,7 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
     }
     this.sortedBy = { fieldName, order };
     this.pagination.page_number = 1;
+    this.sortLoading = true;
     this.reloadResults.next();
   }
 
