@@ -50,6 +50,34 @@ test.describe(
       });
     });
 
+    test('Active organisation tabs are reachable and operable with the keyboard', async ({ page, organisationApprovalsPage }) => {
+      const { activeOrganisationId } = await setupNavigationLinksIntegrationPage(page);
+      await organisationApprovalsPage.openActiveOrganisationsTab();
+      await organisationApprovalsPage.openFirstActiveOrganisation();
+      await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
+      await page.reload();
+      await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
+
+      const organisationDetailsTab = page.locator('#organisation-details-tab');
+      const usersTab = page.locator('#users-tab');
+      let activeTabReached = false;
+
+      for (let tabPress = 0; tabPress < 40 && !activeTabReached; tabPress += 1) {
+        await page.keyboard.press('Tab');
+        activeTabReached = await organisationDetailsTab.evaluate((tab) => tab === document.activeElement);
+      }
+
+      expect(activeTabReached).toBe(true);
+      await expect(organisationDetailsTab).toBeFocused();
+      await page.keyboard.press('ArrowRight');
+      await expect(usersTab).toBeFocused();
+      await expect(usersTab).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('ArrowLeft');
+      await expect(organisationDetailsTab).toBeFocused();
+      await expect(organisationDetailsTab).toHaveAttribute('aria-selected', 'true');
+      expect(page.url()).toContain(`/organisation-details/${activeOrganisationId}`);
+    });
+
     test('Confirm decision back link returns to pending details', async ({ page, organisationApprovalsPage }) => {
       const { pendingOrganisationId, pendingOrganisationName } = await setupNavigationLinksIntegrationPage(page);
 
