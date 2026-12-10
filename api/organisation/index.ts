@@ -1,5 +1,6 @@
 import { AxiosPromise } from 'axios';
 import { Response, Router } from 'express';
+import { createHash } from 'node:crypto';
 import { getConfigValue } from '../configuration';
 import { SERVICES_RD_PROFESSIONAL_API_PATH } from '../configuration/references';
 import * as log4jui from '../lib/log4jui';
@@ -8,6 +9,9 @@ import { EnhancedRequest } from '../models/enhanced-request.interface';
 
 const logger = log4jui.getLogger('return');
 const organisationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
+const activeSortCacheTtlMs = 60_000;
+const activeSortCacheLimit = 10;
+const activeSortCache = new Map<string, { organisations: Promise<OrganisationSortRow[]>; expiresAt: number }>();
 
 interface OrganisationSort {
   field: 'name' | 'dateReceived' | 'dateApproved' | 'status';
@@ -87,6 +91,9 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
       responseData = response && response.data && response.data.organisations ?
         { organisations: organisationsList, total_records: response.headers.total_records } :
         { organisations: [], total_records: 0 };
+    } else if (status === 'ACTIVE' && organisationSort) {
+      const organisations = await getSortedActiveOrganisations(req, searchFilter, organisationSort);
+      responseData = createPaginatedResponse(pagination, organisations);
     } else {
       let organisations;
       if (status === 'ACTIVE') {
@@ -150,6 +157,44 @@ function compareDates(left: string | undefined, right: string | undefined, direc
     return -1;
   }
   return direction * (leftTime - rightTime);
+}
+
+async function getSortedActiveOrganisations(req: EnhancedRequest, searchFilter: string, sort: OrganisationSort): Promise<OrganisationSortRow[]> {
+  const loadOrganisations = async () => {
+    const organisations = await getActiveOrganisations(req);
+    return sortOrganisations(filterOrganisations(organisations, searchFilter), sort);
+  };
+  const user = req.session?.passport?.user;
+  const roles = user?.userinfo?.roles;
+  const token = user?.tokenset?.accessToken;
+  // Match the Reference Data role and scope each entry to the session, token, filter and sort.
+  if (!Array.isArray(roles) || !roles.includes('prd-admin') || !req.sessionID || typeof token !== 'string' || !token) {
+    return loadOrganisations();
+  }
+
+  const key = createHash('sha256').update(JSON.stringify([req.sessionID, token, searchFilter || '', sort.field, sort.direction])).digest('hex');
+  const cached = activeSortCache.get(key);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.organisations;
+  }
+
+  // Share the in-flight fetch. The freshness window starts once the results are ready.
+  activeSortCache.delete(key);
+  const entry = { organisations: loadOrganisations(), expiresAt: Infinity };
+  activeSortCache.set(key, entry);
+  if (activeSortCache.size > activeSortCacheLimit) {
+    activeSortCache.delete(activeSortCache.keys().next().value);
+  }
+  try {
+    const organisations = await entry.organisations;
+    entry.expiresAt = Date.now() + activeSortCacheTtlMs;
+    return organisations;
+  } catch (error) {
+    if (activeSortCache.get(key) === entry) {
+      activeSortCache.delete(key);
+    }
+    throw error;
+  }
 }
 
 export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest): AxiosPromise<any> {
