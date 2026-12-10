@@ -105,6 +105,7 @@ describe('PendingPBAsComponent', () => {
     expect(table.tBodies[0].getAttribute('aria-busy')).toBe('true');
     expect(fixture.nativeElement.querySelector('xuilib-hmcts-pagination')).toBeNull();
     expect(dateHeader.getAttribute('aria-sort')).toBe('descending');
+    expect(dateButton.querySelector('.registration-sort-arrow')?.textContent.trim()).toBe('▼');
     expect(lastSearch()).toEqual({
       search_filter: 'active',
       drill_down_search: [{ field_name: 'pbaPendings', search_filter: 'Example' }],

@@ -71,6 +71,8 @@ describe('PendingOrganisationComponent', () => {
       const button = Array.from(table.querySelectorAll<HTMLButtonElement>('thead button')).find((control) => control.textContent.includes(label));
       expect(button).toBeDefined();
       expect(table.querySelector('th[aria-sort]')).toBeNull();
+      const arrow = button.querySelector('.registration-sort-arrow[aria-hidden="true"]');
+      expect(arrow?.textContent.trim()).toBe('▼');
       const secondOrder = firstOrder === 'asc' ? 'desc' : 'asc';
 
       for (const order of [firstOrder, secondOrder]) {
@@ -84,7 +86,7 @@ describe('PendingOrganisationComponent', () => {
         const header = table.querySelector('th[aria-sort]');
         expect(header?.contains(button)).toBeTrue();
         expect(header?.getAttribute('aria-sort')).toBe(order === 'asc' ? 'ascending' : 'descending');
-        expect(button.querySelector('[aria-hidden="true"]')?.textContent.trim()).toBe(order === 'asc' ? '▼' : '▲');
+        expect(arrow?.textContent.trim()).toBe(order === 'asc' ? '▲' : '▼');
       }
     });
   }
