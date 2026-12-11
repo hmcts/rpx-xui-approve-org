@@ -1,37 +1,26 @@
-FROM hmctsprod.azurecr.io/base/node:24-alpine AS dependencies
-LABEL maintainer="HMCTS Expert UI <https://github.com/hmcts>"
+ARG REGISTRY_NAME=hmctsprod
+FROM ${REGISTRY_NAME}.azurecr.io/base/node:24-alpine AS base
+LABEL maintainer = "HMCTS Expert UI <https://github.com/hmcts>"
+
+USER root
+RUN corepack enable
 
 USER hmcts
-WORKDIR /opt/app
 
-COPY --chown=hmcts:hmcts .yarn/ ./.yarn/
+COPY --chown=hmcts:hmcts .yarn ./.yarn
 COPY --chown=hmcts:hmcts package.json yarn.lock .yarnrc.yml tsconfig.json ./
 COPY --chown=hmcts:hmcts api/package.json ./api/package.json
 
-RUN node .yarn/releases/yarn-4.10.3.cjs install --immutable --mode=skip-build
+RUN yarn
 
-FROM dependencies AS build
+FROM base AS build
+
 COPY --chown=hmcts:hmcts . .
 
-RUN node .yarn/releases/yarn-4.10.3.cjs build
+RUN yarn build && rm -r node_modules/ && yarn cache clean
 
-FROM hmctsprod.azurecr.io/base/node:24-alpine AS runtime
-LABEL maintainer="HMCTS Expert UI <https://github.com/hmcts>"
-
+FROM base AS runtime
+COPY --from=build $WORKDIR ./
 USER hmcts
-WORKDIR /opt/app
-
-COPY --chown=hmcts:hmcts .yarn/ ./.yarn/
-COPY --chown=hmcts:hmcts package.json yarn.lock .yarnrc.yml tsconfig.json ./
-COPY --chown=hmcts:hmcts api/package.json ./api/package.json
-
-RUN node .yarn/releases/yarn-4.10.3.cjs workspaces focus api --production \
-  && node .yarn/releases/yarn-4.10.3.cjs cache clean
-
-COPY --from=build --chown=hmcts:hmcts /opt/app/dist ./dist
-COPY --from=build --chown=hmcts:hmcts /opt/app/config ./config
-COPY --from=build --chown=hmcts:hmcts /opt/app/src/index.html ./src/index.html
-COPY --from=build --chown=hmcts:hmcts /opt/app/src/assets ./src/assets
-
 EXPOSE 3000
-CMD [ "node", "--enable-source-maps", "./dist/organisation-manager/api/server.bundle.js" ]
+CMD [ "yarn", "start" ]

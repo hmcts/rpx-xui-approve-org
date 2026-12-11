@@ -39,7 +39,7 @@
   }
 
   &:focus {
-    outline: 3px solid govuk-functional-colour(focus);
+    outline: 3px solid $govuk-focus-colour;
     position: relative;
     z-index: 2;
   }

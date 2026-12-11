@@ -1,14 +1,8 @@
 .git
 .github
 .angular
-.cache
-.yarn/cache
 .DS_Store
 .env
-.env.*
-!.env.example
-.worktrees
-.workspace-traceability
 
 charts
 infrastructure

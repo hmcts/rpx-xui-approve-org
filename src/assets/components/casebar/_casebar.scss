@@ -46,7 +46,7 @@
   }
 
   &:focus {
-    background-color: govuk-functional-colour(focus);
+    background-color: $govuk-focus-colour;
     color: govuk-colour("black");
   }
 

@@ -63,7 +63,7 @@ properties([
     ])
 ])
 
-@Library("Infrastructure@2.16.0")
+@Library("Infrastructure@2.13.6")
 
 import uk.gov.hmcts.contino.AppPipelineDsl
 import uk.gov.hmcts.contino.azure.KeyVault
@@ -265,7 +265,6 @@ withPipeline(type, product, component) {
     applyPlaywrightTagFilterEnv()
     logPlaywrightTagFilterEnv('pipeline env')
     enableAksStagingDeployment()
-    enableParallelTestTrack()
     disableLegacyDeployment()
     syncBranchesWithMaster(branchesToSync)
 

@@ -1,11 +1,13 @@
 /* You can add global styles to this file, and also import other style files */
 
 
-$jui-assets-path : "";
-
-@use "govuk-frontend" as *;
-@import "./assets/sass/hmcts-frontend/all";
-@import "./assets/sass/application";
+@use "govuk-frontend" as * with (
+  $govuk-global-styles: true
+);
+@use "@angular/material/prebuilt-themes/indigo-pink.css";
+@use "./assets/sass/hmcts-frontend/all" as *;
+@use "./assets/sass/application" as *;
+@use "./assets/sass/material";
 
 .stay-signed-in-button {
   margin-right: 15px;

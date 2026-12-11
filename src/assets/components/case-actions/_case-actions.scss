@@ -24,7 +24,7 @@
 
 
 .jui-case-actions__link {
-  background-color: govuk-colour("black", $variant: "tint-95");
+  background-color: govuk-colour("light-grey");
   display: block;
   padding: govuk-spacing(1) govuk-spacing(2);
   text-decoration: none;
@@ -32,11 +32,11 @@
   &:link,
   &:visited,
   &:active {
-    color: govuk-functional-colour(text);
+    color: $govuk-text-colour;
   }
 
   &:hover {
-    background-color: govuk-colour("black", $variant: "tint-95");
+    background-color: govuk-colour("light-grey");
   }
 
 }

@@ -9,6 +9,7 @@ import * as fromRoot from '../../store';
 @Component({
   selector: 'app-header',
   templateUrl: './header.component.html',
+  styleUrls: ['./header.component.scss'],
   standalone: false
 })
 export class HeaderComponent implements OnInit {
@@ -54,13 +55,11 @@ export class HeaderComponent implements OnInit {
   }
 
   public updateNavItems(url): void {
-    const path = url.split(/[?#]/)[0];
     if (this.navItems) {
       this.navItems = this.navItems.map((item) => {
         return {
           ...item,
-          active: item.href === path ||
-            (item.href === '/pending-organisations' && (path === '/organisation' || path.startsWith('/organisation/')))
+          active: item.href === url
         };
       });
     }
