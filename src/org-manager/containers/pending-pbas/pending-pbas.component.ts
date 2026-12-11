@@ -19,7 +19,7 @@ type PbaSortField = 'organisationName' | 'dateReceived';
 @Component({
   selector: 'app-pending-pbas',
   templateUrl: './pending-pbas.component.html',
-  styleUrls: ['../organisation-list/sortable-headers.scss'],
+  styleUrls: ['../organisation-list/organisation-list.component.scss'],
   standalone: false
 })
 export class PendingPBAsComponent implements OnInit, OnDestroy {
