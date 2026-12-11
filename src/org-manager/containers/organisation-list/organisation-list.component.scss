@@ -1,5 +1,9 @@
 @use 'govuk-frontend/dist/govuk/base' as *;
 
+.govuk-table__header.no-wrap {
+  white-space: nowrap;
+}
+
 .active-organisations,
 .pending-organisations {
   .govuk-table__cell:not(.no-wrap) {
