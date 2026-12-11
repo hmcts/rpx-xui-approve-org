@@ -8,19 +8,34 @@
   <table class="govuk-table active-organisations">
     <thead class="govuk-table__head">
       <tr class="govuk-table__row">
-        <th class="govuk-table__header" scope="col">Organisation</th>
+        <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('name')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('name')">
+            Organisation
+            <span class="registration-sort-arrow" aria-hidden="true"></span>
+          </button>
+        </th>
         <th class="govuk-table__header" scope="col">Address</th>
         <th class="govuk-table__header" scope="col">Administrator</th>
-        <th class="govuk-table__header" scope="col">Date approved</th>
-        <th class="govuk-table__header" scope="col">Status</th>
+        <th class="govuk-table__header no-wrap" scope="col" [attr.aria-sort]="ariaSort('dateApproved')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('dateApproved')">
+            Date approved
+            <span class="registration-sort-arrow" aria-hidden="true"></span>
+          </button>
+        </th>
+        <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('status')">
+          <button type="button" class="registration-sort-button" (click)="sortBy('status')">
+            Status
+            <span class="registration-sort-arrow" aria-hidden="true"></span>
+          </button>
+        </th>
         <th class="govuk-table__header" scope="col">
           <span class="govuk-visually-hidden">Actions</span>
         </th>
       </tr>
     </thead>
-    <tbody class="govuk-table__body">
+    <tbody class="govuk-table__body" [attr.aria-busy]="sortLoading ? 'true' : null">
       <tr class="govuk-table__row govuk-radios"
-        *ngFor="let org of organisations | paginate: { itemsPerPage: pagination?.page_size, currentPage: pagination?.page_number, totalItems: organisationCount }">
+        *ngFor="let org of (sortLoading ? [] : organisations) | paginate: { itemsPerPage: pagination?.page_size, currentPage: pagination?.page_number, totalItems: organisationCount }">
         <td class="govuk-table__cell">
           {{org.name}}<br>
           <span class="govuk-caption-m govuk-!-font-size-16">{{org.organisationId}}</span>
@@ -44,6 +59,6 @@
       </tr>
     </tbody>
   </table>
-  <xuilib-hmcts-pagination *ngIf="organisationsLoaded && organisationCount > pagination.page_size"
+  <xuilib-hmcts-pagination *ngIf="organisationsLoaded && !sortLoading && organisationCount > pagination.page_size"
     (pageChange)="onPaginationHandler($event)" [pageSize]="pagination.page_size"></xuilib-hmcts-pagination>
 </ng-container>

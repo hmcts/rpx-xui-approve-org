@@ -7,6 +7,20 @@ import { objectContainsOnlySafeCharacters } from '../lib/util';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
 
 const logger = log4jui.getLogger('return');
+const organisationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
+
+interface OrganisationSort {
+  field: 'name' | 'dateReceived' | 'dateApproved' | 'status';
+  direction: 1 | -1;
+}
+
+interface OrganisationSortRow {
+  name?: string;
+  dateReceived?: string;
+  dateApproved?: string;
+  status?: string;
+  organisationIdentifier?: string;
+}
 
 /**
  * Handle Get Organisation Route
@@ -67,8 +81,9 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
     const pageSize = req.body.searchRequest.pagination_parameters.page_size;
     let response = null;
     let organisationsUri;
+    const organisationSort = getOrganisationSort(status, req.body.searchRequest.sorting_parameters);
     // Note: search_filter is not a parameter for the API, we handle filtering ourselves
-    if (!req.body.searchRequest.search_filter || req.body.searchRequest.search_filter === '') {
+    if (!req.body.searchRequest.search_filter && !organisationSort) {
       organisationsUri = getOrganisationPagingUri(status, pageNumber, pageSize);
       response = await req.http.get(organisationsUri);
       const organisationsList = response.data.organisations;
@@ -77,8 +92,6 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
         { organisations: [], total_records: 0 };
     } else {
       if (status && status === 'ACTIVE') {
-        // Note: Unsure whether or why getActiveOrganisations is needed as the below else will work for active
-        // May help improve performance so left as is
         response = await getActiveOrganisations(req);
       } else {
         organisationsUri = getOrganisationUri(status, null, null, null);
@@ -88,12 +101,13 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
       if (response && response.data && response.data.organisations) {
         organisations = response.data.organisations;
       } else {
-        organisations = response;
+        organisations = organisationSort && status !== 'ACTIVE' ? [] : response;
       }
 
       if (organisations) {
         const filteredOrganisations = filterOrganisations(organisations, req.body.searchRequest.search_filter);
-        responseData = createPaginatedResponse(req.body.searchRequest.pagination_parameters, filteredOrganisations);
+        const orderedOrganisations = organisationSort ? sortOrganisations(filteredOrganisations, organisationSort) : filteredOrganisations;
+        responseData = createPaginatedResponse(req.body.searchRequest.pagination_parameters, orderedOrganisations);
       } else {
         responseData = { organisations: [], total_records: 0 };
       }
@@ -107,6 +121,44 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
   }
 }
 
+function getOrganisationSort(status: unknown, sorting: unknown): OrganisationSort | undefined {
+  if ((status !== 'PENDING,REVIEW' && status !== 'ACTIVE') || !Array.isArray(sorting)) {
+    return;
+  }
+
+  const [sort] = sorting;
+  // All rows in Active organisations have the same status, so the existing order works in both directions.
+  if (status === 'ACTIVE' && sort?.sort_by === 'status') {
+    return;
+  }
+  const dateField = status === 'ACTIVE' ? 'dateApproved' : 'dateReceived';
+  if ((sort?.sort_by === 'name' || sort?.sort_by === dateField || sort?.sort_by === 'status')
+    && (sort.sort_order === 'asc' || sort.sort_order === 'desc')) {
+    return { field: sort.sort_by, direction: sort.sort_order === 'asc' ? 1 : -1 };
+  }
+}
+
+function sortOrganisations(organisations: OrganisationSortRow[], { field, direction }: OrganisationSort): OrganisationSortRow[] {
+  return [...organisations].sort((left, right) => {
+    const comparison = field === 'dateReceived' || field === 'dateApproved'
+      ? compareDates(left[field], right[field], direction)
+      : direction * organisationTextCollator.compare(left[field] ?? '', right[field] ?? '');
+    return comparison || (left.organisationIdentifier ?? '').localeCompare(right.organisationIdentifier ?? '', 'en-GB');
+  });
+}
+
+function compareDates(left: string | undefined, right: string | undefined, direction: number): number {
+  const leftTime = Date.parse(left ?? '');
+  const rightTime = Date.parse(right ?? '');
+  if (Number.isNaN(leftTime)) {
+    return Number.isNaN(rightTime) ? 0 : 1;
+  }
+  if (Number.isNaN(rightTime)) {
+    return -1;
+  }
+  return direction * (leftTime - rightTime);
+}
+
 export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest): AxiosPromise<any> {
   const url = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations?page=${pageNumber}&size=${size}&status=ACTIVE`;
   return req.http.get(url);
@@ -117,7 +169,7 @@ async function getActiveOrganisations(req: EnhancedRequest): Promise<any> {
   const response = await req.http.get(url);
   const chunkSize = 1000;
   const total_records = response.headers.total_records;
-  const counts = Math.floor(total_records / chunkSize) + 1;
+  const counts = Math.ceil(total_records / chunkSize);
   const organisationPromises = [];
   for (let i = 1; i <= counts; i++) {
     organisationPromises.push(getActiveOrganisation(i, chunkSize, req));

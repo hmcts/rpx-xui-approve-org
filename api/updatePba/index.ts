@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { getConfigValue } from '../configuration';
 import { SERVICES_RD_PROFESSIONAL_API_PATH } from '../configuration/references';
 import { EnhancedRequest } from '../lib/models';
+import { OrganisationModel } from './models';
 import { DrillDownSearch } from './models/search/index';
 import * as mock from './pbaService.mock';
 
@@ -13,6 +14,9 @@ const UPDATE_URL = 'pbas';
 // EUI-3846: Note how similar the one below is to the one above.
 const SET_STATUS_URL = 'pba/status';
 const GET_STATUS_URL = 'pba';
+const organisationNameCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
+
+type PendingPbaOrganisation = OrganisationModel & { organisationName?: string };
 
 /**
  * Gets the url for updating PBAs.
@@ -109,8 +113,12 @@ export async function handlePostPBAsByStatusRoute(req: EnhancedRequest, res: Res
     const pbaStatus = req.params.status as string;
     const { status, data } = await req.http.get(getByStatusUrl(pbaStatus));
     if (data) {
-      const filteredOrganisations = filterOrganisations(data, req.body.searchRequest.search_filter, req.body.searchRequest.drill_down_search);
-      responseData = createPaginatedResponse(req.body.searchRequest.pagination_parameters, filteredOrganisations);
+      const search = req.body.searchRequest;
+      const filteredOrganisations = filterOrganisations(data, search.search_filter, search.drill_down_search);
+      const organisations = pbaStatus?.toLowerCase() === 'pending'
+        ? sortPendingPbaOrganisations(filteredOrganisations, search.sorting_parameters)
+        : filteredOrganisations;
+      responseData = createPaginatedResponse(search.pagination_parameters, organisations);
     } else {
       responseData = { organisations: [], total_records: 0 };
     }
@@ -119,6 +127,37 @@ export async function handlePostPBAsByStatusRoute(req: EnhancedRequest, res: Res
     console.error(error);
     res.status(Number(error?.status) || 500).send(error?.data);
   }
+}
+
+function sortPendingPbaOrganisations(organisations: PendingPbaOrganisation[], sorting: unknown): PendingPbaOrganisation[] {
+  if (!Array.isArray(sorting)) {
+    return organisations;
+  }
+  const [sort] = sorting;
+  if ((sort?.sort_by !== 'organisationName' && sort?.sort_by !== 'dateReceived')
+    || (sort.sort_order !== 'asc' && sort.sort_order !== 'desc')) {
+    return organisations;
+  }
+
+  const direction = sort.sort_order === 'asc' ? 1 : -1;
+  const compareIdentifiers = (left: PendingPbaOrganisation, right: PendingPbaOrganisation) =>
+    (left.organisationIdentifier ?? '').localeCompare(right.organisationIdentifier ?? '', 'en-GB');
+  if (sort.sort_by === 'organisationName') {
+    return [...organisations].sort((left, right) =>
+      direction * organisationNameCollator.compare(left.organisationName ?? '', right.organisationName ?? '') || compareIdentifiers(left, right));
+  }
+
+  // Match the table's earliest creation date, including its fallback to today.
+  const now = Date.now();
+  return organisations.map((organisation) => ({
+    organisation,
+    receivedDate: (organisation.pbaNumbers ?? []).reduce((earliest, pba) => {
+      const created = Date.parse(pba.dateCreated);
+      return created < earliest ? created : earliest;
+    }, now)
+  })).sort((left, right) =>
+    direction * (left.receivedDate - right.receivedDate) || compareIdentifiers(left.organisation, right.organisation)
+  ).map(({ organisation }) => organisation);
 }
 
 function filterOrganisations(orgs: any, searchFilter: string, drilldownFilters?: DrillDownSearch[]): any[] {

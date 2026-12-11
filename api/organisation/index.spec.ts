@@ -282,6 +282,189 @@ describe('organisation/index', () => {
       });
     });
 
+    describe('sorting New registrations', () => {
+      const registrations = [
+        { organisationIdentifier: 'REG04', name: 'zulu Firm', dateReceived: '2025-01-03T09:00:00Z', status: 'REVIEW' },
+        { organisationIdentifier: 'REG03', name: 'Beta Firm', status: 'PENDING' },
+        { organisationIdentifier: 'REG02', name: 'alpha Firm', dateReceived: '2025-01-02T09:00:00Z', status: 'PENDING' },
+        { organisationIdentifier: 'REG01', name: 'Alpha Firm', dateReceived: '2025-01-02T10:00:00+01:00', status: 'REVIEW' }
+      ];
+
+      const sortCases = [
+        { field: 'name', direction: 'asc', order: ['REG01', 'REG02', 'REG03', 'REG04'] },
+        { field: 'name', direction: 'desc', order: ['REG04', 'REG03', 'REG01', 'REG02'] },
+        { field: 'dateReceived', direction: 'asc', order: ['REG01', 'REG02', 'REG04', 'REG03'] },
+        { field: 'dateReceived', direction: 'desc', order: ['REG04', 'REG01', 'REG02', 'REG03'] },
+        { field: 'status', direction: 'asc', order: ['REG02', 'REG03', 'REG01', 'REG04'] },
+        { field: 'status', direction: 'desc', order: ['REG01', 'REG04', 'REG02', 'REG03'] }
+      ];
+
+      for (const { field, direction, order } of sortCases) {
+        it(`should sort the complete list by ${field} ${direction} before paginating`, async () => {
+          mockReq.query = { status: 'PENDING,REVIEW' };
+          const search = mockReq.body.searchRequest;
+          search.sorting_parameters = [{ sort_by: field, sort_order: direction }];
+          search.pagination_parameters.page_size = 2;
+          mockReq.http.get.resolves({ data: { organisations: registrations } });
+          const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+          for (const page of [1, 2]) {
+            search.pagination_parameters.page_number = page;
+            await postHandler(mockReq, mockRes);
+
+            expect(mockReq.http.get.lastCall.args[0]).to.equal(
+              'https://rd-professional-api.example.com/refdata/internal/v1/organisations?status=PENDING,REVIEW'
+            );
+            const result = mockRes.send.lastCall.args[0];
+            expect(result.total_records).to.equal(4);
+            expect(result.organisations.map(({ organisationIdentifier }) => organisationIdentifier)).to.deep.equal(
+              order.slice((page - 1) * 2, page * 2)
+            );
+          }
+        });
+      }
+
+      it('should retain the search filter when sorting', async () => {
+        mockReq.query = { status: 'PENDING,REVIEW' };
+        const search = mockReq.body.searchRequest;
+        search.search_filter = 'alpha';
+        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
+        const organisations = registrations.map((registration) => ({ ...registration, contactInformation: [] }));
+        mockReq.http.get.resolves({ data: { organisations } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+        await postHandler(mockReq, mockRes);
+
+        expect(mockRes.send).to.have.been.calledWith({
+          organisations: [organisations[3], organisations[2]],
+          total_records: 2
+        });
+      });
+    });
+
+    describe('sorting Active organisations', () => {
+      const upstreamUrl = 'https://rd-professional-api.example.com/refdata/internal/v1/organisations';
+      const firstChunk = Array.from({ length: 1000 }, (_, index) => ({
+        organisationIdentifier: `ORG${String(index).padStart(4, '0')}`,
+        name: 'Example firm',
+        dateApproved: '2025-01-01T09:00:00Z',
+        dateReceived: '2024-02-01T09:00:00Z',
+        status: 'ACTIVE'
+      }));
+
+      beforeEach(() => {
+        mockReq.query = { status: 'ACTIVE' };
+      });
+
+      it('should fetch and sort fresh organisations by Date approved for each requested page', async () => {
+        const search = mockReq.body.searchRequest;
+        search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'desc' }];
+        const newest = {
+          ...firstChunk[0],
+          organisationIdentifier: 'ORG1000',
+          dateApproved: '2025-01-02T09:00:00Z',
+          dateReceived: '2024-01-01T09:00:00Z'
+        };
+        const countRequest = mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`);
+        countRequest.resolves({ headers: { total_records: '1001' } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves({ data: { organisations: firstChunk } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=2&size=1000&status=ACTIVE`).resolves({ data: { organisations: [newest] } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [newest, ...firstChunk.slice(0, 9)], total_records: 1001 });
+        expect(mockReq.http.get.callCount).to.equal(3);
+
+        countRequest.resolves({ headers: { total_records: '1000' } });
+        search.pagination_parameters.page_number = 2;
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(10, 20), total_records: 1000 });
+        expect(mockReq.http.get.callCount).to.equal(5);
+      });
+
+      it('should apply a changed sort or search filter to Active results before paging', async () => {
+        const search = mockReq.body.searchRequest;
+        const newest = {
+          ...firstChunk[0],
+          organisationIdentifier: 'ORG1000',
+          name: 'Zulu firm',
+          dateApproved: '2025-01-02T09:00:00Z',
+          contactInformation: []
+        };
+        mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves({ headers: { total_records: '1001' } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves({ data: { organisations: firstChunk } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=2&size=1000&status=ACTIVE`).resolves({ data: { organisations: [newest] } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+        const newestFirst = [newest, ...firstChunk.slice(0, 9)];
+
+        search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'desc' }];
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: newestFirst, total_records: 1001 });
+        expect(mockReq.http.get.callCount).to.equal(3);
+
+        search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'asc' }];
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(0, 10), total_records: 1001 });
+
+        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'desc' }];
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: newestFirst, total_records: 1001 });
+
+        search.search_filter = 'example';
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(0, 10), total_records: 1000 });
+      });
+
+      it('should request the default Reference Data page and ordering on Reset', async () => {
+        const search = mockReq.body.searchRequest;
+        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'desc' }];
+        search.search_filter = 'example';
+        search.pagination_parameters.page_number = 2;
+        const defaultOrder = [{ ...firstChunk[0], name: 'Alpha', contactInformation: [] }, ...firstChunk.slice(1, 12)];
+        mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves({ headers: { total_records: '12' } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves({ data: { organisations: defaultOrder } });
+        const defaultPageUri = `${upstreamUrl}?page=1&size=10&status=ACTIVE`;
+        const defaultPage = { organisations: defaultOrder.slice(0, 10), total_records: '12' };
+        mockReq.http.get.withArgs(defaultPageUri).resolves({ data: { organisations: defaultPage.organisations }, headers: { total_records: '12' } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[11]], total_records: 11 });
+        mockReq.http.get.resetHistory();
+        search.search_filter = '';
+        search.sorting_parameters = [{ sort_by: 'organisationId', sort_order: 'asc' }];
+        search.pagination_parameters.page_number = 1;
+        await postHandler(mockReq, mockRes);
+
+        expect(mockReq.http.get).to.have.been.calledOnceWithExactly(defaultPageUri);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal(defaultPage);
+      });
+
+      it('should fetch exactly one full chunk when sorting 1000 active organisations', async () => {
+        mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
+        mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves({ headers: { total_records: '1000' } });
+        mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves({ data: { organisations: firstChunk } });
+        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+        await postHandler(mockReq, mockRes);
+        expect(mockReq.http.get.callCount).to.equal(2);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(0, 10), total_records: 1000 });
+      });
+
+      for (const direction of ['asc', 'desc']) {
+        it(`should use the existing paged order for equal active statuses when sorting ${direction}`, async () => {
+          mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'status', sort_order: direction }];
+          const organisations = firstChunk.slice(0, 10);
+          mockReq.http.get.resolves({ data: { organisations }, headers: { total_records: '1000' } });
+          const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+          await postHandler(mockReq, mockRes);
+          expect(mockReq.http.get).to.have.been.calledOnceWithExactly(`${upstreamUrl}?page=1&size=10&status=ACTIVE`);
+          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations, total_records: '1000' });
+        });
+      }
+    });
+
     it('should handle empty organisations response', async () => {
       mockReq.http.get.resolves({
         data: { organisations: null },
