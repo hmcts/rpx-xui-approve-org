@@ -354,11 +354,9 @@ describe('organisation/index', () => {
 
       beforeEach(() => {
         mockReq.query = { status: 'ACTIVE' };
-        mockReq.sessionID = 'active-sort-session';
-        mockReq.session.passport.user = { userinfo: { roles: ['prd-admin'] }, tokenset: { accessToken: 'active-sort-token' } };
       });
 
-      it('should sort by Date approved across upstream pages and reuse the sorted results for the next page', async () => {
+      it('should fetch and sort fresh organisations by Date approved for each requested page', async () => {
         const search = mockReq.body.searchRequest;
         search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'desc' }];
         const newest = {
@@ -367,7 +365,8 @@ describe('organisation/index', () => {
           dateApproved: '2025-01-02T09:00:00Z',
           dateReceived: '2024-01-01T09:00:00Z'
         };
-        mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves({ headers: { total_records: '1001' } });
+        const countRequest = mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`);
+        countRequest.resolves({ headers: { total_records: '1001' } });
         mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves({ data: { organisations: firstChunk } });
         mockReq.http.get.withArgs(`${upstreamUrl}?page=2&size=1000&status=ACTIVE`).resolves({ data: { organisations: [newest] } });
         const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
@@ -376,13 +375,14 @@ describe('organisation/index', () => {
         expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [newest, ...firstChunk.slice(0, 9)], total_records: 1001 });
         expect(mockReq.http.get.callCount).to.equal(3);
 
+        countRequest.resolves({ headers: { total_records: '1000' } });
         search.pagination_parameters.page_number = 2;
-        await postHandler({ ...mockReq }, mockRes);
-        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(9, 19), total_records: 1001 });
-        expect(mockReq.http.get.callCount).to.equal(3);
+        await postHandler(mockReq, mockRes);
+        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(10, 20), total_records: 1000 });
+        expect(mockReq.http.get.callCount).to.equal(5);
       });
 
-      it('should reuse the same Active dataset when the sort or search filter changes', async () => {
+      it('should apply a changed sort or search filter to Active results before paging', async () => {
         const search = mockReq.body.searchRequest;
         const newest = {
           ...firstChunk[0],
@@ -413,10 +413,9 @@ describe('organisation/index', () => {
         search.search_filter = 'example';
         await postHandler(mockReq, mockRes);
         expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: firstChunk.slice(0, 10), total_records: 1000 });
-        expect(mockReq.http.get.callCount).to.equal(3);
       });
 
-      it('should use the default Reference Data page and ordering for Reset with a cached sort', async () => {
+      it('should request the default Reference Data page and ordering on Reset', async () => {
         const search = mockReq.body.searchRequest;
         search.sorting_parameters = [{ sort_by: 'name', sort_order: 'desc' }];
         search.search_filter = 'example';
@@ -439,159 +438,6 @@ describe('organisation/index', () => {
 
         expect(mockReq.http.get).to.have.been.calledOnceWithExactly(defaultPageUri);
         expect(mockRes.send.lastCall.args[0]).to.deep.equal(defaultPage);
-      });
-
-      it('should keep cached datasets separate by session and token', async () => {
-        mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
-        mockReq.http.get.resolves({ data: { organisations: [firstChunk[0]] }, headers: { total_records: '1' } });
-        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
-
-        await postHandler(mockReq, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(2);
-
-        await postHandler({ ...mockReq, sessionID: 'another-session' }, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(4);
-
-        mockReq.session.passport.user.tokenset.accessToken = 'refreshed-token';
-        await postHandler(mockReq, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(6);
-      });
-
-      it('should share a pending fetch across different sorts and fetch again after the cache expires', async () => {
-        const clock = sinon.useFakeTimers({ toFake: ['Date'] });
-        const search = mockReq.body.searchRequest;
-        search.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
-        mockReq.http.get.resolves({ data: { organisations: [firstChunk[0]] }, headers: { total_records: '1' } });
-        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
-
-        const firstSort = postHandler(mockReq, mockRes);
-        search.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'desc' }];
-        await Promise.all([firstSort, postHandler({ ...mockReq }, mockRes)]);
-        expect(mockReq.http.get.callCount).to.equal(2);
-
-        clock.tick(59_999);
-        await postHandler(mockReq, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(2);
-
-        clock.tick(1);
-        await postHandler(mockReq, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(4);
-      });
-
-      it('should retry Reference Data after a failed fetch', async () => {
-        mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
-        mockReq.http.get.onFirstCall().rejects(new Error('Reference Data unavailable'));
-        mockReq.http.get.resolves({ data: { organisations: [firstChunk[0]] }, headers: { total_records: '1' } });
-        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
-
-        await postHandler(mockReq, mockRes);
-        expect(mockRes.status).to.have.been.calledWith(500);
-        await postHandler(mockReq, mockRes);
-        expect(mockReq.http.get.callCount).to.equal(3);
-        expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[0]], total_records: 1 });
-      });
-
-      for (const stage of ['count', 'chunk']) {
-        it(`should abort a stalled ${stage} at the scan deadline and let the next request retry`, async () => {
-          const clock = sinon.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-          mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
-          const countResponse = { headers: { total_records: '1' } };
-          const chunkResponse = { data: { organisations: [firstChunk[0]] } };
-          const countRequest = mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves(countResponse);
-          const chunkRequest = mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves(chunkResponse);
-          let completeStalledRequest: (response: unknown) => void;
-          const stalledRequest = new Promise((resolve) => {
-            completeStalledRequest = resolve;
-          });
-          if (stage === 'count') {
-            countRequest.onFirstCall().returns(stalledRequest);
-          } else {
-            countRequest.onFirstCall().callsFake(() => new Promise((resolve) => setTimeout(() => resolve(countResponse), 5_000)));
-            chunkRequest.onFirstCall().returns(stalledRequest);
-          }
-          const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
-
-          const waiting = [postHandler(mockReq, mockRes), postHandler({ ...mockReq }, mockRes)];
-          clock.tick(5_000);
-          await Promise.resolve();
-          const signal: AbortSignal = countRequest.firstCall.args[1].signal;
-          expect(countRequest.callCount).to.equal(1);
-          if (stage === 'chunk') {
-            expect(chunkRequest.firstCall.args[1].signal).to.equal(signal);
-          }
-          clock.tick(19_999);
-          expect(signal.aborted).to.be.false;
-          expect(mockRes.send).not.to.have.been.called;
-
-          clock.tick(1);
-          await Promise.all(waiting);
-          expect(signal.aborted).to.be.true;
-          expect(mockRes.status.args).to.deep.equal([[500], [500]]);
-
-          await postHandler(mockReq, mockRes);
-          expect(countRequest.callCount).to.equal(2);
-          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[0]], total_records: 1 });
-          const retryCallCount = mockReq.http.get.callCount;
-
-          completeStalledRequest(stage === 'count' ? countResponse : { data: { organisations: [firstChunk[1]] } });
-          await stalledRequest;
-          await postHandler(mockReq, mockRes);
-          expect(mockReq.http.get.callCount).to.equal(retryCallCount);
-          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[0]], total_records: 1 });
-          expect(clock.countTimers()).to.equal(0);
-        });
-      }
-
-      for (const { method, before, after } of [
-        { method: 'put', before: firstChunk.slice(0, 1), after: firstChunk.slice(0, 2) },
-        { method: 'delete', before: firstChunk.slice(0, 2), after: firstChunk.slice(0, 1) }
-      ]) {
-        it(`should invalidate sorted results only after a successful organisation ${method}`, async () => {
-          let activeOrganisations = before;
-          mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
-          mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).callsFake(async () => ({
-            headers: { total_records: String(activeOrganisations.length) }
-          }));
-          mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).callsFake(async () => ({
-            data: { organisations: activeOrganisations }
-          }));
-          mockReq.http[method].onFirstCall().rejects({ status: 503, data: { message: 'Reference Data unavailable' } });
-          mockReq.http[method].onSecondCall().callsFake(async () => {
-            activeOrganisations = after;
-          });
-          const router = require('./index').default;
-          const postHandler = router.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
-          const mutationHandler = router.stack.find((layer) => layer.route?.methods[method]).route.stack[0].handle;
-          const mutationRequest = { ...mockReq, params: { id: firstChunk[1].organisationIdentifier }, body: { status: 'ACTIVE' } };
-
-          await postHandler(mockReq, mockRes);
-          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: before, total_records: before.length });
-
-          await mutationHandler(mutationRequest, mockRes);
-          await postHandler(mockReq, mockRes);
-          expect(mockReq.http.get.callCount).to.equal(2);
-          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: before, total_records: before.length });
-
-          await mutationHandler(mutationRequest, mockRes);
-          expect(mockRes.status.lastCall.args[0]).to.equal(200);
-          await postHandler(mockReq, mockRes);
-          expect(mockReq.http.get.callCount).to.equal(4);
-          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: after, total_records: after.length });
-        });
-      }
-
-      it('should leave authorization to Reference Data for users without the prd-admin role', async () => {
-        mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'dateApproved', sort_order: 'asc' }];
-        mockReq.http.get.resolves({ data: { organisations: [firstChunk[0]] }, headers: { total_records: '1' } });
-        const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
-        await postHandler(mockReq, mockRes);
-        mockReq.http.get.resetHistory();
-        mockReq.session.passport.user.userinfo.roles = ['cwd-admin'];
-        mockReq.http.get.rejects({ status: 403 });
-
-        await postHandler(mockReq, mockRes);
-
-        expect(mockReq.http.get).to.have.been.calledOnceWith(`${upstreamUrl}?status=ACTIVE&size=1&page=1`);
       });
 
       it('should fetch exactly one full chunk when sorting 1000 active organisations', async () => {

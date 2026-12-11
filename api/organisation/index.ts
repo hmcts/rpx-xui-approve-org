@@ -1,6 +1,5 @@
 import { AxiosPromise } from 'axios';
 import { Response, Router } from 'express';
-import { createHash } from 'node:crypto';
 import { getConfigValue } from '../configuration';
 import { SERVICES_RD_PROFESSIONAL_API_PATH } from '../configuration/references';
 import * as log4jui from '../lib/log4jui';
@@ -9,10 +8,6 @@ import { EnhancedRequest } from '../models/enhanced-request.interface';
 
 const logger = log4jui.getLogger('return');
 const organisationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
-const activeScanTimeoutMs = 25_000;
-const activeSortCacheTtlMs = 60_000;
-const activeSortCacheLimit = 10;
-const activeSortCache = new Map<string, ActiveOrganisationCacheEntry>();
 
 interface OrganisationSort {
   field: 'name' | 'dateReceived' | 'dateApproved' | 'status';
@@ -25,12 +20,6 @@ interface OrganisationSortRow {
   dateApproved?: string;
   status?: string;
   organisationIdentifier?: string;
-}
-
-interface ActiveOrganisationCacheEntry {
-  organisations: Promise<OrganisationSortRow[]>;
-  expiresAt: number;
-  sorted?: { criteria: string; organisations: OrganisationSortRow[] };
 }
 
 /**
@@ -88,33 +77,37 @@ async function handleOrganisationPagingRoute(req: EnhancedRequest, res: Response
   try {
     let responseData = null;
     const status = req.query.status;
-    const { search_filter: searchFilter, pagination_parameters: pagination, sorting_parameters: sorting } = req.body.searchRequest;
-    const organisationSort = getOrganisationSort(status, sorting);
+    const pageNumber = req.body.searchRequest.pagination_parameters.page_number;
+    const pageSize = req.body.searchRequest.pagination_parameters.page_size;
+    let response = null;
+    let organisationsUri;
+    const organisationSort = getOrganisationSort(status, req.body.searchRequest.sorting_parameters);
     // Note: search_filter is not a parameter for the API, we handle filtering ourselves
-    if (!searchFilter && !organisationSort) {
-      const organisationsUri = getOrganisationPagingUri(status, pagination.page_number, pagination.page_size);
-      const response = await req.http.get(organisationsUri);
+    if (!req.body.searchRequest.search_filter && !organisationSort) {
+      organisationsUri = getOrganisationPagingUri(status, pageNumber, pageSize);
+      response = await req.http.get(organisationsUri);
       const organisationsList = response.data.organisations;
       responseData = response && response.data && response.data.organisations ?
         { organisations: organisationsList, total_records: response.headers.total_records } :
         { organisations: [], total_records: 0 };
-    } else if (status === 'ACTIVE' && organisationSort) {
-      const organisations = await getSortedActiveOrganisations(req, searchFilter, organisationSort);
-      responseData = createPaginatedResponse(pagination, organisations);
     } else {
-      let organisations;
-      if (status === 'ACTIVE') {
-        organisations = await getActiveOrganisations(req);
+      if (status && status === 'ACTIVE') {
+        response = await getActiveOrganisations(req);
       } else {
-        const organisationsUri = getOrganisationUri(status, null, null, null);
-        const response = await req.http.get(organisationsUri);
-        organisations = response?.data?.organisations ?? (organisationSort ? [] : response);
+        organisationsUri = getOrganisationUri(status, null, null, null);
+        response = await req.http.get(organisationsUri);
+      }
+      let organisations;
+      if (response && response.data && response.data.organisations) {
+        organisations = response.data.organisations;
+      } else {
+        organisations = organisationSort && status !== 'ACTIVE' ? [] : response;
       }
 
       if (organisations) {
-        const filteredOrganisations = filterOrganisations(organisations, searchFilter);
+        const filteredOrganisations = filterOrganisations(organisations, req.body.searchRequest.search_filter);
         const orderedOrganisations = organisationSort ? sortOrganisations(filteredOrganisations, organisationSort) : filteredOrganisations;
-        responseData = createPaginatedResponse(pagination, orderedOrganisations);
+        responseData = createPaginatedResponse(req.body.searchRequest.pagination_parameters, orderedOrganisations);
       } else {
         responseData = { organisations: [], total_records: 0 };
       }
@@ -166,86 +159,20 @@ function compareDates(left: string | undefined, right: string | undefined, direc
   return direction * (leftTime - rightTime);
 }
 
-async function getSortedActiveOrganisations(req: EnhancedRequest, searchFilter: string, sort: OrganisationSort): Promise<OrganisationSortRow[]> {
-  const filterAndSort = (organisations: OrganisationSortRow[]) => sortOrganisations(filterOrganisations(organisations, searchFilter), sort);
-  const user = req.session?.passport?.user;
-  const roles = user?.userinfo?.roles;
-  const token = user?.tokenset?.accessToken;
-  // Match the Reference Data role and scope each dataset to the session and token.
-  if (!Array.isArray(roles) || !roles.includes('prd-admin') || !req.sessionID || typeof token !== 'string' || !token) {
-    return filterAndSort(await getActiveOrganisations(req));
-  }
-
-  const key = createHash('sha256').update(JSON.stringify([req.sessionID, token])).digest('hex');
-  const entry = getActiveOrganisationCacheEntry(req, key);
-  const organisations = await entry.organisations;
-  const criteria = JSON.stringify([searchFilter || '', sort.field, sort.direction]);
-  // Keep the latest ordered result so paging with the same criteria can reuse it.
-  if (entry.sorted?.criteria !== criteria) {
-    entry.sorted = { criteria, organisations: filterAndSort(organisations) };
-  }
-  return entry.sorted.organisations;
-}
-
-function getActiveOrganisationCacheEntry(req: EnhancedRequest, key: string): ActiveOrganisationCacheEntry {
-  const cached = activeSortCache.get(key);
-  if (cached && Date.now() < cached.expiresAt) {
-    return cached;
-  }
-
-  // Share the in-flight fetch. The freshness window starts once the results are ready.
-  const entry: ActiveOrganisationCacheEntry = {
-    expiresAt: Date.now() + activeScanTimeoutMs,
-    organisations: getActiveOrganisations(req).then((organisations) => {
-      entry.expiresAt = Date.now() + activeSortCacheTtlMs;
-      return organisations;
-    }).catch((error) => {
-      if (activeSortCache.get(key) === entry) {
-        activeSortCache.delete(key);
-      }
-      throw error;
-    })
-  };
-  activeSortCache.delete(key);
-  activeSortCache.set(key, entry);
-  if (activeSortCache.size > activeSortCacheLimit) {
-    activeSortCache.delete(activeSortCache.keys().next().value);
-  }
-  return entry;
-}
-
-export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest, signal?: AbortSignal): AxiosPromise<any> {
+export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest): AxiosPromise<any> {
   const url = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations?page=${pageNumber}&size=${size}&status=ACTIVE`;
-  return req.http.get(url, { signal });
+  return req.http.get(url);
 }
 
-async function getActiveOrganisations(req: EnhancedRequest): Promise<OrganisationSortRow[]> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout>;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Active organisation scan timed out')), activeScanTimeoutMs);
-  });
-
-  try {
-    return await Promise.race([fetchActiveOrganisations(req, controller.signal), deadline]);
-  } catch (error) {
-    controller.abort(error);
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function fetchActiveOrganisations(req: EnhancedRequest, signal: AbortSignal): Promise<OrganisationSortRow[]> {
+async function getActiveOrganisations(req: EnhancedRequest): Promise<any> {
   const url = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations?status=ACTIVE&size=1&page=1`;
-  const response = await req.http.get(url, { signal });
-  signal.throwIfAborted();
+  const response = await req.http.get(url);
   const chunkSize = 1000;
   const total_records = response.headers.total_records;
   const counts = Math.ceil(total_records / chunkSize);
   const organisationPromises = [];
   for (let i = 1; i <= counts; i++) {
-    organisationPromises.push(getActiveOrganisation(i, chunkSize, req, signal));
+    organisationPromises.push(getActiveOrganisation(i, chunkSize, req));
   }
   const allActiveOrgs = [];
   const organisations = await Promise.all(organisationPromises);
@@ -285,7 +212,6 @@ async function handlePutOrganisationRoute(req: EnhancedRequest, res: Response) {
     try {
       const putOrganisationsUrl = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations/${req.params.id}`;
       await req.http.put(putOrganisationsUrl, req.body);
-      activeSortCache.clear();
       res.status(200).send();
     } catch (error) {
       console.error(error);
@@ -312,7 +238,6 @@ async function handleDeleteOrganisationRoute(req: EnhancedRequest, res: Response
     try {
       const delOrganisationsUrl = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations/${req.params.id}`;
       await req.http.delete(delOrganisationsUrl, req.body);
-      activeSortCache.clear();
       res.status(200).send({ value: 'Resource deleted successfully' });
     } catch (error) {
       const statusCode = Number(error?.status) || 500;
