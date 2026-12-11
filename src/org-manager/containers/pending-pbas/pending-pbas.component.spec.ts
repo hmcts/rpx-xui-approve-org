@@ -105,7 +105,8 @@ describe('PendingPBAsComponent', () => {
     expect(table.tBodies[0].getAttribute('aria-busy')).toBe('true');
     expect(fixture.nativeElement.querySelector('xuilib-hmcts-pagination')).toBeNull();
     expect(dateHeader.getAttribute('aria-sort')).toBe('descending');
-    expect(dateButton.querySelector('.registration-sort-arrow')?.textContent.trim()).toBe('▼');
+    const dateArrow = dateButton.querySelector('.registration-sort-arrow');
+    expect(getComputedStyle(dateArrow, '::before').content).toBe('"▼"');
     expect(lastSearch()).toEqual({
       search_filter: 'active',
       drill_down_search: [{ field_name: 'pbaPendings', search_filter: 'Example' }],
@@ -136,5 +137,7 @@ describe('PendingPBAsComponent', () => {
       pagination_parameters: { page_number: 1, page_size: 10 }
     });
     expect(table.querySelector('th[aria-sort]')).toBeNull();
+    expect(getComputedStyle(dateArrow, '::before').content).toBe('"▲"');
+    expect(getComputedStyle(dateArrow, '::after').content).toBe('"▼"');
   });
 });

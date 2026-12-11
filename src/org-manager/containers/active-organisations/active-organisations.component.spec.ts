@@ -92,7 +92,7 @@ describe('Active Organisation', () => {
     expect(table.tBodies[0].getAttribute('aria-busy')).toBeNull();
     expect(fixture.nativeElement.querySelector('.hmcts-pagination__item--active')?.textContent.trim()).toBe('1');
     expect(approvedHeader.getAttribute('aria-sort')).toBe('descending');
-    expect(button.querySelector('.registration-sort-arrow')?.textContent.trim()).toBe('▼');
+    expect(getComputedStyle(button.querySelector('.registration-sort-arrow'), '::before').content).toBe('"▼"');
 
     component.onPaginationHandler(2);
     const nextPage = http.expectOne(url);

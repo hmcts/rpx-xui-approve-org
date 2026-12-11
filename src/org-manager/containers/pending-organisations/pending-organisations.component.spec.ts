@@ -72,7 +72,9 @@ describe('PendingOrganisationComponent', () => {
       expect(button).toBeDefined();
       expect(table.querySelector('th[aria-sort]')).toBeNull();
       const arrow = button.querySelector('.registration-sort-arrow[aria-hidden="true"]');
-      expect(arrow?.textContent.trim()).toBe('▼');
+      expect(getComputedStyle(arrow, '::before').content).toBe('"▲"');
+      expect(getComputedStyle(arrow, '::after').content).toBe('"▼"');
+      expect(getComputedStyle(arrow).color).toBe('rgb(35, 31, 32)');
       const secondOrder = firstOrder === 'asc' ? 'desc' : 'asc';
 
       for (const order of [firstOrder, secondOrder]) {
@@ -86,7 +88,8 @@ describe('PendingOrganisationComponent', () => {
         const header = table.querySelector('th[aria-sort]');
         expect(header?.contains(button)).toBeTrue();
         expect(header?.getAttribute('aria-sort')).toBe(order === 'asc' ? 'ascending' : 'descending');
-        expect(arrow?.textContent.trim()).toBe(order === 'asc' ? '▲' : '▼');
+        expect(getComputedStyle(arrow, '::before').content).toBe(order === 'asc' ? '"▲"' : '"▼"');
+        expect(getComputedStyle(arrow, '::after').content).toBe('none');
       }
     });
   }

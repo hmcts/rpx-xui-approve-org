@@ -11,7 +11,7 @@
         <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('name')">
           <button type="button" class="registration-sort-button" (click)="sortBy('name')">
             Organisation
-            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('name') === 'ascending' ? '▲' : '▼' }}</span>
+            <span class="registration-sort-arrow" aria-hidden="true"></span>
           </button>
         </th>
         <th class="govuk-table__header" scope="col">Address</th>
@@ -19,13 +19,13 @@
         <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('dateReceived')">
           <button type="button" class="registration-sort-button" (click)="sortBy('dateReceived')">
             Date received
-            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('dateReceived') === 'ascending' ? '▲' : '▼' }}</span>
+            <span class="registration-sort-arrow" aria-hidden="true"></span>
           </button>
         </th>
         <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('status')">
           <button type="button" class="registration-sort-button" (click)="sortBy('status')">
             Status
-            <span class="registration-sort-arrow" aria-hidden="true">{{ ariaSort('status') === 'ascending' ? '▲' : '▼' }}</span>
+            <span class="registration-sort-arrow" aria-hidden="true"></span>
           </button>
         </th>
         <th class="govuk-table__header" scope="col">

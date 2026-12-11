@@ -24,6 +24,26 @@
 }
 
 .registration-sort-arrow {
+  display: inline-flex;
+  flex-direction: column;
+  align-self: center;
+  align-items: center;
+  width: 16px;
   color: #231f20;
   font-size: 16px;
+  line-height: 1;
+
+  &::before {
+    content: '\25b2';
+  }
+
+  [aria-sort='descending'] &::before,
+  th:not([aria-sort]) &::after {
+    content: '\25bc';
+  }
+
+  th:not([aria-sort]) & {
+    font-size: 10px;
+    line-height: 0.8;
+  }
 }
