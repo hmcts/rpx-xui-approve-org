@@ -491,6 +491,57 @@ describe('organisation/index', () => {
         expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[0]], total_records: 1 });
       });
 
+      for (const stage of ['count', 'chunk']) {
+        it(`should abort a stalled ${stage} at the scan deadline and let the next request retry`, async () => {
+          const clock = sinon.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+          mockReq.body.searchRequest.sorting_parameters = [{ sort_by: 'name', sort_order: 'asc' }];
+          const countResponse = { headers: { total_records: '1' } };
+          const chunkResponse = { data: { organisations: [firstChunk[0]] } };
+          const countRequest = mockReq.http.get.withArgs(`${upstreamUrl}?status=ACTIVE&size=1&page=1`).resolves(countResponse);
+          const chunkRequest = mockReq.http.get.withArgs(`${upstreamUrl}?page=1&size=1000&status=ACTIVE`).resolves(chunkResponse);
+          let completeStalledRequest: (response: unknown) => void;
+          const stalledRequest = new Promise((resolve) => {
+            completeStalledRequest = resolve;
+          });
+          if (stage === 'count') {
+            countRequest.onFirstCall().returns(stalledRequest);
+          } else {
+            countRequest.onFirstCall().callsFake(() => new Promise((resolve) => setTimeout(() => resolve(countResponse), 5_000)));
+            chunkRequest.onFirstCall().returns(stalledRequest);
+          }
+          const postHandler = require('./index').default.stack.find((layer) => layer.route?.methods.post).route.stack[0].handle;
+
+          const waiting = [postHandler(mockReq, mockRes), postHandler({ ...mockReq }, mockRes)];
+          clock.tick(5_000);
+          await Promise.resolve();
+          const signal: AbortSignal = countRequest.firstCall.args[1].signal;
+          expect(countRequest.callCount).to.equal(1);
+          if (stage === 'chunk') {
+            expect(chunkRequest.firstCall.args[1].signal).to.equal(signal);
+          }
+          clock.tick(19_999);
+          expect(signal.aborted).to.be.false;
+          expect(mockRes.send).not.to.have.been.called;
+
+          clock.tick(1);
+          await Promise.all(waiting);
+          expect(signal.aborted).to.be.true;
+          expect(mockRes.status.args).to.deep.equal([[500], [500]]);
+
+          await postHandler(mockReq, mockRes);
+          expect(countRequest.callCount).to.equal(2);
+          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[0]], total_records: 1 });
+          const retryCallCount = mockReq.http.get.callCount;
+
+          completeStalledRequest(stage === 'count' ? countResponse : { data: { organisations: [firstChunk[1]] } });
+          await stalledRequest;
+          await postHandler(mockReq, mockRes);
+          expect(mockReq.http.get.callCount).to.equal(retryCallCount);
+          expect(mockRes.send.lastCall.args[0]).to.deep.equal({ organisations: [firstChunk[0]], total_records: 1 });
+          expect(clock.countTimers()).to.equal(0);
+        });
+      }
+
       for (const { method, before, after } of [
         { method: 'put', before: firstChunk.slice(0, 1), after: firstChunk.slice(0, 2) },
         { method: 'delete', before: firstChunk.slice(0, 2), after: firstChunk.slice(0, 1) }
@@ -540,7 +591,7 @@ describe('organisation/index', () => {
 
         await postHandler(mockReq, mockRes);
 
-        expect(mockReq.http.get).to.have.been.calledOnceWithExactly(`${upstreamUrl}?status=ACTIVE&size=1&page=1`);
+        expect(mockReq.http.get).to.have.been.calledOnceWith(`${upstreamUrl}?status=ACTIVE&size=1&page=1`);
       });
 
       it('should fetch exactly one full chunk when sorting 1000 active organisations', async () => {

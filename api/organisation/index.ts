@@ -9,6 +9,7 @@ import { EnhancedRequest } from '../models/enhanced-request.interface';
 
 const logger = log4jui.getLogger('return');
 const organisationTextCollator = new Intl.Collator('en-GB', { sensitivity: 'base' });
+const activeScanTimeoutMs = 25_000;
 const activeSortCacheTtlMs = 60_000;
 const activeSortCacheLimit = 10;
 const activeSortCache = new Map<string, ActiveOrganisationCacheEntry>();
@@ -194,7 +195,7 @@ function getActiveOrganisationCacheEntry(req: EnhancedRequest, key: string): Act
 
   // Share the in-flight fetch. The freshness window starts once the results are ready.
   const entry: ActiveOrganisationCacheEntry = {
-    expiresAt: Infinity,
+    expiresAt: Date.now() + activeScanTimeoutMs,
     organisations: getActiveOrganisations(req).then((organisations) => {
       entry.expiresAt = Date.now() + activeSortCacheTtlMs;
       return organisations;
@@ -213,20 +214,38 @@ function getActiveOrganisationCacheEntry(req: EnhancedRequest, key: string): Act
   return entry;
 }
 
-export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest): AxiosPromise<any> {
+export function getActiveOrganisation(pageNumber: number, size: number, req: EnhancedRequest, signal?: AbortSignal): AxiosPromise<any> {
   const url = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations?page=${pageNumber}&size=${size}&status=ACTIVE`;
-  return req.http.get(url);
+  return req.http.get(url, { signal });
 }
 
-async function getActiveOrganisations(req: EnhancedRequest): Promise<any> {
+async function getActiveOrganisations(req: EnhancedRequest): Promise<OrganisationSortRow[]> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Active organisation scan timed out')), activeScanTimeoutMs);
+  });
+
+  try {
+    return await Promise.race([fetchActiveOrganisations(req, controller.signal), deadline]);
+  } catch (error) {
+    controller.abort(error);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchActiveOrganisations(req: EnhancedRequest, signal: AbortSignal): Promise<OrganisationSortRow[]> {
   const url = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/v1/organisations?status=ACTIVE&size=1&page=1`;
-  const response = await req.http.get(url);
+  const response = await req.http.get(url, { signal });
+  signal.throwIfAborted();
   const chunkSize = 1000;
   const total_records = response.headers.total_records;
   const counts = Math.ceil(total_records / chunkSize);
   const organisationPromises = [];
   for (let i = 1; i <= counts; i++) {
-    organisationPromises.push(getActiveOrganisation(i, chunkSize, req));
+    organisationPromises.push(getActiveOrganisation(i, chunkSize, req, signal));
   }
   const allActiveOrgs = [];
   const organisations = await Promise.all(organisationPromises);
