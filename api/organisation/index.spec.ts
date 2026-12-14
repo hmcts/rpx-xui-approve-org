@@ -198,7 +198,7 @@ describe('organisation/index', () => {
 
       await getHandler(mockReq, mockRes, mockNext);
 
-      expect(mockReq.http.get).to.have.been.calledWith(sinon.match(/12345\/?size=50&page=1/));
+      expect(mockReq.http.get).to.have.been.calledWith(sinon.match(/12345\/users\?size=50&page=1/));
       expect(mockRes.send).to.have.been.calledWith(userData);
     });
 
