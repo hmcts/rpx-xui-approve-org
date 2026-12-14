@@ -63,6 +63,8 @@ export interface OrganisationUser {
   roles: string[];
 }
 
+export type OrganisationUserSummary = Pick<OrganisationUser, 'userIdentifier' | 'firstName' | 'lastName' | 'email' | 'idamStatus'>;
+
 export interface OrganisationUserListModel {
   users: User[];
   isError: boolean;

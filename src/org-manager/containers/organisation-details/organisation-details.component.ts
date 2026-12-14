@@ -1,19 +1,21 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnDestroy, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
 import { Store, select } from '@ngrx/store';
 import { Observable, Subscription, of } from 'rxjs';
-import { map, take } from 'rxjs/operators';
+import { catchError, map, take } from 'rxjs/operators';
 import { AppConstants } from '../../../app/app.constants';
 import { AppUtils } from '../../../app/utils/app-utils';
 import { UsersService } from '../../../org-manager/services';
 import { LovRefDataModel } from '../../../shared/models/lovRefData.model';
 import { LovRefDataService } from '../../../shared/services/lov-ref-data.service';
 import { UserApprovalGuard } from '../../guards/users-approval.guard';
-import { OrganisationUserListModel, OrganisationVM } from '../../models/organisation';
+import { OrganisationUserListModel, OrganisationUserSummary, OrganisationVM } from '../../models/organisation';
 import { OrganisationService } from '../../services/organisation.service';
 import { PbaAccountDetails } from '../../services/pba-account-details.services';
 import * as fromStore from '../../store';
+import { OrganisationUserFilter } from '../../components';
 
 /**
  * Bootstraps Organisation Details
@@ -36,10 +38,17 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   public organisationDeletable = false;
   public currentPageNumber: number = 1;
   public pageTotalSize: number;
+  public allUsersError = false;
+  public userDetailsError = false;
+  public filteredUsers: User[] | null = null;
   public newRegisterOrg = false;
   public organisationTypes: LovRefDataModel[];
+  private readonly destroyRef = inject(DestroyRef);
+  public allUsers: OrganisationUserSummary[] = [];
+  private appliedUser: OrganisationUserSummary | null = null;
+  private appliedUserStatus = '';
+  private userDetailsRequest?: Subscription;
   private getShowOrgDetailsSubscription: Subscription;
-  private readonly getAllLoadedSubscription: Subscription;
   private readonly getOrganisationDeletableSubscription: Subscription;
   public orgTypeSubscription: Subscription;
   public orgId: string;
@@ -101,18 +110,11 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
           }
 
           if (organisationVM.status === 'ACTIVE' && organisationVM.organisationId) {
-            try {
-              this.getAllUsers(organisationVM.organisationId);
-              this.userLists$ = this.organisationService.getOrganisationUsers(organisationVM.organisationId, this.currentPageNumber - 1).pipe(
-                map((data) => {
-                  const orgUserListModel = {
-                    users: AppUtils.mapUsers(data.users),
-                    isError: false
-                  } as OrganisationUserListModel;
-                  return orgUserListModel;
-                }));
-              // eslint-disable-next-line no-empty
-            } catch {}
+            this.getAllUsers(organisationVM.organisationId);
+            this.userLists$ = this.organisationService.getOrganisationUsers(organisationVM.organisationId, this.currentPageNumber - 1).pipe(
+              map((data) => ({ users: AppUtils.mapUsers(data.users), isError: false })),
+              catchError(() => of({ users: null, isError: true }))
+            );
           }
           this.orgs$ = of(organisationVM);
         });
@@ -124,16 +126,56 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
     });
   }
 
-  private getAllUsers(orgId: string) {
-    return this.userService.getAllUsersList(orgId).subscribe(((userList) => {
-      this.pageTotalSize = userList.users.length;
-    }));
+  private getAllUsers(orgId: string): void {
+    this.userService.getAllUsersList(orgId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ users }) => {
+        this.allUsersError = !Array.isArray(users);
+        if (this.allUsersError) {
+          return;
+        }
+        this.allUsers = users;
+        this.pageTotalSize = users.length;
+      },
+      error: () => this.allUsersError = true
+    });
+  }
+
+  public onUserFiltersChanged(filters: OrganisationUserFilter): void {
+    const { selectedUser, status } = filters;
+    if (selectedUser === this.appliedUser && status === this.appliedUserStatus) {
+      return;
+    }
+    this.appliedUser = selectedUser;
+    this.appliedUserStatus = status;
+    this.userDetailsRequest?.unsubscribe();
+    this.userDetailsError = false;
+
+    const wasFiltered = this.filteredUsers !== null;
+    if (selectedUser || status) {
+      const statusMatches = status ? this.allUsers.filter((user) => user.idamStatus?.toUpperCase() === status) : this.allUsers;
+      const matches = selectedUser ? statusMatches.filter((user) =>
+        selectedUser.userIdentifier ? user.userIdentifier === selectedUser.userIdentifier : user === selectedUser
+      ) : statusMatches;
+      this.filteredUsers = matches.map((user) => ({
+        userIdentifier: user.userIdentifier,
+        fullName: [user.firstName, user.lastName].filter(Boolean).join(' '),
+        email: user.email,
+        status: AppUtils.capitalizeString(user.idamStatus ?? '')
+      }));
+      this.currentPageNumber = 1;
+    } else if (wasFiltered) {
+      this.filteredUsers = null;
+      this.store.dispatch(new fromStore.ResetOrganisationUsers());
+      this.pageChange(1);
+    }
   }
 
   public pageChange(pageNumber: number) {
     this.currentPageNumber = pageNumber;
-    this.store.dispatch(new fromStore.LoadOrganisationUsers({ orgId: this.organisationId, pageNo: this.currentPageNumber - 1 }));
-    this.userLists$ = this.store.pipe(select(fromStore.getOrganisationUsersList));
+    if (!this.filteredUsers) {
+      this.store.dispatch(new fromStore.LoadOrganisationUsers({ orgId: this.organisationId, pageNo: this.currentPageNumber - 1 }));
+      this.userLists$ = this.store.pipe(select(fromStore.getOrganisationUsersList));
+    }
   }
 
   public onGoBack() {
@@ -174,6 +216,9 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   }
 
   public showUsersTab(showUsers: boolean) {
+    if (!showUsers) {
+      this.onUserFiltersChanged({ selectedUser: null, status: '' });
+    }
     this.showUsers = showUsers;
     this.store.dispatch(new fromStore.ShowOrganisationDetailsUserTab({ orgId: this.organisationId, showUserTab: showUsers }));
   }
@@ -184,10 +229,29 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
     }
   }
 
-  public ngOnDestroy() {
-    if (this.getAllLoadedSubscription) {
-      this.getAllLoadedSubscription.unsubscribe();
+  public onShowFilteredUserDetails(user: User): void {
+    this.userDetailsRequest?.unsubscribe();
+    const userIdentifier = user.userIdentifier;
+    this.userDetailsError = !userIdentifier;
+    if (!userIdentifier) {
+      return;
     }
+    this.userDetailsRequest = this.organisationService.getOrganisationUser(this.organisationId, userIdentifier)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ users }) => {
+          const selectedUser = users?.find((candidate) => candidate.userIdentifier === userIdentifier);
+          if (selectedUser) {
+            this.onShowUserDetails(AppUtils.mapUsers([selectedUser])[0]);
+          } else {
+            this.userDetailsError = true;
+          }
+        },
+        error: () => this.userDetailsError = true
+      });
+  }
+
+  public ngOnDestroy() {
     if (this.getShowOrgDetailsSubscription) {
       this.getShowOrgDetailsSubscription.unsubscribe();
     }
