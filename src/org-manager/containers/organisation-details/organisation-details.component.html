@@ -50,7 +50,7 @@
                 <app-organisation-user-filter [usersList]="allUsers"
                   (filterValues)="onUserFiltersChanged($event)"></app-organisation-user-filter>
 
-                <div class="govuk-grid-column-full govuk-!-padding-0">
+                <div class="govuk-grid-column-full">
                   @if (filteredUsers) {
                     @if (userDetailsError) {
                       <div role="alert"><ng-container *ngTemplateOutlet="usersError"></ng-container></div>
