@@ -1,6 +1,7 @@
 import { test as base } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { pageFixtures, type PageFixtures } from '../page-objects/page.fixtures';
+import { analyticsFixtures, pageFixtures, type PageFixtures } from '../page-objects/page.fixtures';
+import { setPhase } from '../common/analytics/phase';
 import { registerOrganisationViaExternalApi } from './register-org';
 
 /**
@@ -27,9 +28,11 @@ export const test = base.extend<{
   registeredOrganisation: RegisteredOrganisationFixture;
   userName: string;
   organisationIdentifier: string;
+  analyticsServiceFailures: void;
 } & PageFixtures>({
 
   ...pageFixtures,
+  ...analyticsFixtures,
 
   /* -------- fixture: register org -------- */
   registeredOrganisation: [
@@ -37,6 +40,7 @@ export const test = base.extend<{
       void browserName;
       const userName = `xui-ao-test-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
 
+      setPhase(testInfo, 'setup');
       try {
         const registration = await registerOrganisationViaExternalApi({
           userName,
@@ -52,6 +56,7 @@ export const test = base.extend<{
           );
         }
 
+        setPhase(testInfo, 'test');
         await use({
           userName,
           organisationIdentifier,

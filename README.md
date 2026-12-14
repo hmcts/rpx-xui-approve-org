@@ -409,6 +409,12 @@ CI/Jenkins notes:
 - Accessibility stage failures are informational: the accessibility stage is marked `UNSTABLE` but does not fail the overall build.
 - Follow-up TODO: align browser install handling with `rpx-xui-webapp` (`test:setup:playwright-install-chromium` + `PLAYWRIGHT_SKIP_INSTALL=true` in parallel test branches) to avoid duplicate install work.
 
+## CI analytics evidence
+
+`playwright_tests/common/analytics/` publishes the `phase` annotation, `service-failure` attachments,
+`ci-evidence/test-ledger.ndjson` (every test attempt, passes included) and `build-summary.json` for the CI failure analytics
+harness. It is additive and fail-open; see [playwright_tests/common/analytics/README.md](playwright_tests/common/analytics/README.md).
+
 ## Integration Documentation
 
 https://tools.hmcts.net/confluence/display/EUI/EXUI+Low+Level+Design
