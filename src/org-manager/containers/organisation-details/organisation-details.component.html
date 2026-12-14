@@ -46,34 +46,51 @@
             } @else if (pageTotalSize === undefined) {
               <p class="govuk-body" role="status">Loading...</p>
             } @else {
-              <app-organisation-user-filter [usersList]="allUsers"
-                (filterValues)="onUserFiltersChanged($event)"></app-organisation-user-filter>
+              <div class="govuk-grid-row">
+                <app-organisation-user-filter [usersList]="allUsers"
+                  (filterValues)="onUserFiltersChanged($event)"></app-organisation-user-filter>
 
-              @if (filteredUsers) {
-                @if (userDetailsError) {
-                  <div role="alert"><ng-container *ngTemplateOutlet="usersError"></ng-container></div>
-                }
-                @if (filteredUsers.length) {
-                  <!-- The shared table reads its total at startup. Recreate it when filters produce a new result set. -->
-                  @for (matches of [filteredUsers]; track matches) {
-                    <xuilib-user-list [users]="matches" [pageTotalSize]="matches.length" [currentPageNumber]="currentPageNumber"
-                      (userClick)="onShowFilteredUserDetails($event)" (pageChange)="pageChange($event)">
+                <div class="govuk-grid-column-full govuk-!-padding-0">
+                  @if (filteredUsers) {
+                    @if (userDetailsError) {
+                      <div role="alert"><ng-container *ngTemplateOutlet="usersError"></ng-container></div>
+                    }
+                    @if (filteredUsers.length) {
+                      <!-- The shared table reads its total at startup. Recreate it when filters produce a new result set. -->
+                      @for (matches of [filteredUsers]; track matches) {
+                        <xuilib-user-list [users]="matches" [pageTotalSize]="matches.length" [currentPageNumber]="currentPageNumber"
+                          (userClick)="onShowFilteredUserDetails($event)" (pageChange)="pageChange($event)">
+                        </xuilib-user-list>
+                      }
+                    } @else {
+                      <table class="govuk-table">
+                        <thead class="govuk-table__head">
+                          <tr class="govuk-table__row">
+                            <th class="govuk-table__header" scope="col">Name</th>
+                            <th class="govuk-table__header" scope="col">Email</th>
+                            <th class="govuk-table__header" scope="col">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody class="govuk-table__body">
+                          <tr class="govuk-table__row">
+                            <td class="govuk-table__cell" colspan="3" aria-live="polite">No users matching Name/Status</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    }
+                  } @else if (!pageTotalSize) {
+                    <p class="govuk-body" role="status">No users</p>
+                  } @else if (data.userLists?.isError) {
+                    <ng-container *ngTemplateOutlet="usersError"></ng-container>
+                  } @else if (!data.userLists?.users) {
+                    <p class="govuk-body" role="status">Loading...</p>
+                  } @else {
+                    <xuilib-user-list [users]="data.userLists.users" [pageTotalSize]="pageTotalSize" [currentPageNumber]="currentPageNumber"
+                      (userClick)="onShowUserDetails($event)" (pageChange)="pageChange($event)">
                     </xuilib-user-list>
                   }
-                } @else {
-                  <p class="govuk-body" role="status">No users matching Name/Status</p>
-                }
-              } @else if (!pageTotalSize) {
-                <p class="govuk-body" role="status">No users</p>
-              } @else if (data.userLists?.isError) {
-                <ng-container *ngTemplateOutlet="usersError"></ng-container>
-              } @else if (!data.userLists?.users) {
-                <p class="govuk-body" role="status">Loading...</p>
-              } @else {
-                <xuilib-user-list [users]="data.userLists.users" [pageTotalSize]="pageTotalSize" [currentPageNumber]="currentPageNumber"
-                  (userClick)="onShowUserDetails($event)" (pageChange)="pageChange($event)">
-                </xuilib-user-list>
-              }
+                </div>
+              </div>
             }
           </ng-container>
           <ng-template #showOrgDetails>
