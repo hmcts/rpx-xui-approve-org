@@ -24,12 +24,14 @@ export class OrganisationUserFilterComponent implements OnInit {
     name: new FormControl<string | OrganisationUserSummary>('', { nonNullable: true }),
     userStatus: new FormControl<OrganisationUserStatusFilter>('', { nonNullable: true })
   });
+
   public readonly userStatusConfig = {
     id: 'userStatus',
     label: 'Filter by status',
     classes: 'govuk-label--m',
     isHeading: true
   };
+
   public readonly userStatuses = [
     { id: 'all', value: '', label: 'All' },
     { id: 'active', value: 'ACTIVE', label: 'Active' },
