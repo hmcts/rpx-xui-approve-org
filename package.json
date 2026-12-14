@@ -209,7 +209,8 @@
     "glob@npm:^10.0.0": "npm:glob@14.0.9",
     "shelljs": "^0.10.0",
     "unzipper": "0.12.5",
-    "@azure/monitor-opentelemetry/@opentelemetry/instrumentation-http": "0.222.0"
+    "@azure/monitor-opentelemetry/@opentelemetry/instrumentation-http": "0.222.0",
+    "puppeteer/ws": "^8.23.2"
   },
   "packageManager": "yarn@4.19.0"
 }
