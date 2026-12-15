@@ -2200,16 +2200,16 @@ __metadata:
   linkType: hard
 
 "@babel/runtime@npm:^7.29.7":
-  version: 7.29.17
-  resolution: "@babel/runtime@npm:7.29.17"
-  checksum: 10/1682589aa5992d9961676fac8e35837f34065cf268c7f7002a9b61f4688b8fa0f1283dcbcd7f439699c74a9c6fc7abf63e9148a44f2e3587ff7afde93ed3564b
+  version: 7.29.19
+  resolution: "@babel/runtime@npm:7.29.19"
+  checksum: 10/6337a922bbf4aadf2b7bcfcf220ea72ba64168dc3996525a87b8f831add5430f3c57ef7e181ae84465d47ad23ee05f0a615146ea9e0d9ed8b6d2a1e1e842a2a8
   languageName: node
   linkType: hard
 
 "@babel/runtime@npm:^8.0.0":
-  version: 8.1.5
-  resolution: "@babel/runtime@npm:8.1.5"
-  checksum: 10/7d7dea01c97c2ea27dbeeb6b786ff80d5208e10332e2a49878b70b6ba6ddc9acf22631c7b89fd0e18a02c757dd69eda101d5b6ffc72f76355533fcb05e918112
+  version: 8.1.7
+  resolution: "@babel/runtime@npm:8.1.7"
+  checksum: 10/320e350e498f5da097673fa1b5c4cdbf6b93e5cb536b6b50e4c1758a36aa6a30a50fd8e85f2c2b26353cff67e44e5f25a567db9aa54587a5df912c4d4f49de46
   languageName: node
   linkType: hard
 
