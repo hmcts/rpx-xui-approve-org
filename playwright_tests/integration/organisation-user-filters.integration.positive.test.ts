@@ -78,6 +78,7 @@ test('Filters all organisation users and opens results with their existing detai
     await organisationApprovalsPage.usersList.getByText(/^Next/).click();
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: 'Zoe Walden' })).toBeVisible();
+    await expect(page.getByText('Showing 51 to 52 of 52 results')).toBeVisible();
     await name.fill('Walden');
     await expect(page.getByRole('option', { name: 'Zoe Walden (z.walden@example.net)' })).toBeVisible();
     await name.press('ArrowDown');

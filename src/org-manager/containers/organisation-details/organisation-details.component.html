@@ -56,7 +56,7 @@
                       <div role="alert"><ng-container *ngTemplateOutlet="usersError"></ng-container></div>
                     }
                     @if (filteredUsers.length) {
-                      <!-- The shared table reads its total at startup. Recreate it when filters produce a new result set. -->
+                      <!-- The shared table paginates this full match set using currentPageNumber and reads its total at startup. Recreate it when filters produce a new result set. -->
                       @for (matches of [filteredUsers]; track matches) {
                         <xuilib-user-list [users]="matches" [pageTotalSize]="matches.length" [currentPageNumber]="currentPageNumber"
                           (userClick)="onShowFilteredUserDetails($event)" (pageChange)="pageChange($event)">
