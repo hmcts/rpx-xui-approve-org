@@ -79,8 +79,11 @@ test('Filters all organisation users and opens results with their existing detai
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: 'Zoe Walden' })).toBeVisible();
     await name.fill('Walden');
+    await expect(page.getByRole('option', { name: 'Zoe Walden (z.walden@example.net)' })).toBeVisible();
     await name.press('ArrowDown');
     await name.press('Enter');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Zoe Walden');
     await status.selectOption({ label: 'Pending' });
     await expect(page.getByText('No users matching Name/Status')).toBeVisible();
     await name.clear();
