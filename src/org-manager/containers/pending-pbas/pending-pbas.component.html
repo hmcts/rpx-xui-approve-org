@@ -4,52 +4,54 @@
 }
 </h2>
 @if (pbasLoaded) {
-  @if (pendingPBAsCount) {
-    <table class="govuk-table">
-      <thead class="govuk-table__head">
-        <tr class="govuk-table__row">
-          <th class="govuk-table__header" scope="col">Organisation</th>
-          <th class="govuk-table__header" scope="col">PBAs</th>
-          <th class="govuk-table__header" scope="col">Administrator</th>
-          <th class="govuk-table__header" scope="col">Date received</th>
-          <th class="govuk-table__header" scope="col">
-            <span class="govuk-visually-hidden">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody class="govuk-table__body">
-        @for (org of orgsWithPendingPBAs | paginate: { itemsPerPage: $safeNavigationMigration(pagination?.page_size), currentPage: $safeNavigationMigration(pagination?.page_number), totalItems: pendingPBAsCount }; track org.organisationId) {
+  <div class="organisation-table-container">
+    @if (pendingPBAsCount) {
+      <table class="govuk-table">
+        <thead class="govuk-table__head">
           <tr class="govuk-table__row">
-            <td class="govuk-table__cell">{{org.name}}</td>
-            <td class="govuk-table__cell">
-              @for (pba of org.pbaNumbers; track pba) {
-                <div>
-                  {{pba.pbaNumber}}
-                </div>
-              }
-            </td>
-            <td class="govuk-table__cell">
-              @if (org) {
-                <span>
-                  {{org.admin}}<br>
-                  <span class="govuk-caption-m govuk-!-font-size-16">{{org.adminEmail}}</span>
-                </span>
-              }
-            </td>
-            <td class="govuk-table__cell">
-              {{getReceivedDate(org.pbaNumbers) | date:'dd/MM/yyyy'}}
-            </td>
-            <td class="govuk-table__cell">
-              <a class="govuk-link" [routerLink]="['new', org.organisationId]"
-              routerLinkActive="router-link-active">View</a>
-            </td>
+            <th class="govuk-table__header" scope="col">Organisation</th>
+            <th class="govuk-table__header" scope="col">PBAs</th>
+            <th class="govuk-table__header" scope="col">Administrator</th>
+            <th class="govuk-table__header" scope="col">Date received</th>
+            <th class="govuk-table__header" scope="col">
+              <span class="govuk-visually-hidden">Actions</span>
+            </th>
           </tr>
-        }
-      </tbody>
-    </table>
-  } @else {
-    <span class="govuk-body">There are no new PBA requests.</span>
-  }
+        </thead>
+        <tbody class="govuk-table__body">
+          @for (org of orgsWithPendingPBAs | paginate: { itemsPerPage: $safeNavigationMigration(pagination?.page_size), currentPage: $safeNavigationMigration(pagination?.page_number), totalItems: pendingPBAsCount }; track org.organisationId) {
+            <tr class="govuk-table__row">
+              <td class="govuk-table__cell">{{org.name}}</td>
+              <td class="govuk-table__cell no-wrap">
+                @for (pba of org.pbaNumbers; track pba) {
+                  <div>
+                    {{pba.pbaNumber}}
+                  </div>
+                }
+              </td>
+              <td class="govuk-table__cell">
+                @if (org) {
+                  <span>
+                    {{org.admin}}<br>
+                    <span class="govuk-caption-m govuk-!-font-size-16">{{org.adminEmail}}</span>
+                  </span>
+                }
+              </td>
+              <td class="govuk-table__cell no-wrap">
+                {{getReceivedDate(org.pbaNumbers) | date:'dd/MM/yyyy'}}
+              </td>
+              <td class="govuk-table__cell">
+                <a class="govuk-link" [routerLink]="['new', org.organisationId]"
+                routerLinkActive="router-link-active">View</a>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <span class="govuk-body">There are no new PBA requests.</span>
+    }
+  </div>
   @if (pbasLoaded && pendingPBAsCount > pagination.page_size) {
     <xuilib-hmcts-pagination
       (pageChange)="onPaginationHandler($event)" [pageSize]="pagination.page_size"></xuilib-hmcts-pagination>
