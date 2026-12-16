@@ -1,12 +1,13 @@
+import { attachAtceCoverage } from './atceCoverage';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { LighthouseUtils } from '@hmcts/playwright-common';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-const A11Y_SCAN_SCOPE = 'main#content, main#main-content, #content, main';
+const A11Y_SCAN_SCOPE = 'body';
 const HIDDEN_TAB_PANEL_SELECTOR = '.govuk-tabs__panel--hidden';
 const LIGHTHOUSE_REPORT_DIR = 'test-results';
 
@@ -43,7 +44,7 @@ type IssueMarker = {
 };
 
 type EngineOutcome = {
-  engine: AccessibilityEngine;
+  engine: AccessibilityEngine | 'interaction-checks';
   status: 'passed' | 'issues-found' | 'needs-review' | 'error';
   issueCount: number;
   reviewCount?: number;
@@ -130,9 +131,11 @@ function formatViolations(violations: A11yViolation[]): string {
     .join('\n');
 }
 
-function resolveAccessibilityEngines(): AccessibilityEngine[] {
-  const configured = process.env.A11Y_ENGINES ?? process.env.PLAYWRIGHT_A11Y_ENGINES;
-  const defaultEngines: AccessibilityEngine[] = ['axe', 'wave-like', 'screen-reader'];
+const defaultEngines: AccessibilityEngine[] = ['axe', 'wave-like', 'screen-reader'];
+
+function resolveAccessibilityEngines(
+  configured = process.env.A11Y_ENGINES ?? process.env.PLAYWRIGHT_A11Y_ENGINES
+): AccessibilityEngine[] {
   if (!configured?.trim()) {
     return defaultEngines;
   }
@@ -142,17 +145,15 @@ function resolveAccessibilityEngines(): AccessibilityEngine[] {
     .map((engine) => engine.trim())
     .filter(Boolean);
 
+  const unsupported = requested.filter((engine) => engine !== 'all' && !Object.hasOwn(ENGINE_ALIASES, engine));
+  if (unsupported.length) throw new Error(`Unsupported accessibility engine(s): ${unsupported.join(', ')}`);
+  if (!requested.length) throw new Error('No accessibility engines selected.');
+
   if (requested.includes('all')) {
     return ['axe', 'wave-like', 'screen-reader', 'lighthouse'];
   }
 
-  return Array.from(
-    new Set(
-      requested
-        .map((engine) => ENGINE_ALIASES[engine])
-        .filter((engine): engine is AccessibilityEngine => Boolean(engine))
-    )
-  );
+  return [...new Set(requested.map((engine) => ENGINE_ALIASES[engine]))];
 }
 
 function isStrictMode(): boolean {
@@ -1050,7 +1051,7 @@ async function runAxeEngine(page: Page, contextLabel: string, testInfo?: TestInf
   };
 }
 
-async function collectWaveLikeAccessibilityViolations(page: Page): Promise<WaveLikeViolation[]> {
+export async function collectWaveLikeAccessibilityViolations(page: Page): Promise<WaveLikeViolation[]> {
   return page.evaluate<WaveLikeViolation[]>(() => {
     const visible = (element: Element): element is HTMLElement => {
       if (!(element instanceof HTMLElement)) {
@@ -1066,6 +1067,13 @@ async function collectWaveLikeAccessibilityViolations(page: Page): Promise<WaveL
       return style.visibility !== 'hidden' && style.display !== 'none' && element.getClientRects().length > 0;
     };
     const text = (element: Element | null): string => element?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const referencedText = (element: Element, attribute: string): string =>
+      (element.getAttribute(attribute) ?? '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => text(document.getElementById(id)))
+        .filter(Boolean)
+        .join(' ');
     const selectorFor = (element: Element): string => {
       const id = element.getAttribute('id');
       if (id) {
@@ -1146,10 +1154,33 @@ async function collectWaveLikeAccessibilityViolations(page: Page): Promise<WaveL
       add(violations, 'main-landmark', `Expected exactly one visible main landmark, found ${mainLandmarks.length}.`);
     }
 
+    const navigationLandmarks = Array.from(document.querySelectorAll('nav, [role="navigation"]')).filter(
+      (element) => visible(element) && (!element.hasAttribute('role') || element.getAttribute('role') === 'navigation')
+    );
+    if (navigationLandmarks.length > 1) {
+      const names = navigationLandmarks.map(
+        (element) => (labelledByText(element) || element.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').toLowerCase()
+      );
+      navigationLandmarks.forEach((element, index) => {
+        if (!names[index] || names.indexOf(names[index]) !== names.lastIndexOf(names[index])) {
+          add(violations, 'navigation-landmark-name', 'Give repeated navigation landmarks distinct labels (ATCE-7).', element);
+        }
+      });
+    }
+
     const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6')).filter(visible);
     const h1s = headings.filter((heading) => heading.tagName.toLowerCase() === 'h1');
     if (h1s.length !== 1) {
       add(violations, 'h1-count', `Expected exactly one visible h1, found ${h1s.length}.`, h1s[0]);
+    }
+    const normaliseTitle = (value: string) => value.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+    const headingText = normaliseTitle(text(h1s[0] ?? null));
+    const titleWithoutError = normaliseTitle(document.title).replace(/^error:\s*/, '');
+    if (h1s.length === 1 && headingText && titleWithoutError && !/^untitled$/i.test(titleWithoutError)) {
+      const suffix = titleWithoutError.slice(headingText.length);
+      if (!titleWithoutError.startsWith(headingText) || (suffix && /^[\p{L}\p{N}]/u.test(suffix))) {
+        add(violations, 'document-title-h1', 'Start the browser title with the page heading, after an optional error prefix (ATCE-16).', h1s[0]);
+      }
     }
     headings.reduce((previousLevel, heading) => {
       const level = Number(heading.tagName.slice(1));
@@ -1176,6 +1207,44 @@ async function collectWaveLikeAccessibilityViolations(page: Page): Promise<WaveL
       .forEach((element) =>
         add(violations, 'accessible-name', 'Interactive controls and links should expose an accessible name.', element)
       );
+
+    Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea'))
+      .filter(visible)
+      .filter((element) => !controlLabels(element) && !element.getAttribute('aria-label')?.trim() && !labelledByText(element))
+      .forEach((element) => add(violations, 'form-control-label', 'Form controls need a persistent label, not a placeholder alone.', element));
+
+    const genericLinkName = /^(click here|here|read more|view|more)$/i;
+    Array.from(document.querySelectorAll('a[href]'))
+      .filter(visible)
+      .filter((link) => genericLinkName.test(accessibleName(link)))
+      .filter((link) => {
+        if (link.getAttribute('aria-label')?.trim() || referencedText(link, 'aria-labelledby') || referencedText(link, 'aria-describedby')) {
+          return false;
+        }
+        const row = link.closest('tr');
+        const linkCell = link.closest('td, th');
+        return !row || !Array.from(row.querySelectorAll('td, th')).some((cell) => cell !== linkCell && text(cell));
+      })
+      .forEach((link) => add(violations, 'link-purpose', 'Generic link text needs a clear accessible name or table-row context.', link));
+
+    Array.from(document.querySelectorAll('.govuk-tag, .hmcts-badge'))
+      .filter(visible)
+      .filter((badge) => !text(badge))
+      .forEach((badge) => add(violations, 'status-text', 'Status meaning must be available as text, not colour alone.', badge));
+
+    const contextWarning = /\b(?:new\s+(?:tab|window)|(?:tab|ffenestr)\s+newydd)\b/i;
+    Array.from(document.querySelectorAll('a[href][target="_blank" i]'))
+      .filter(visible)
+      .forEach((link) => {
+        const description = (link.getAttribute('aria-describedby') || '')
+          .split(/\s+/)
+          .map((id) => text(document.getElementById(id)))
+          .join(' ');
+        const name = labelledByText(link) || link.getAttribute('aria-label') || text(link);
+        if (!contextWarning.test([name, description, link.getAttribute('aria-description')].filter(Boolean).join(' '))) {
+          add(violations, 'link-new-context-warning', 'Warn users when a link opens a new tab or window (ATCE-9).', link);
+        }
+      });
 
     Array.from(document.querySelectorAll('img'))
       .filter(visible)
@@ -1588,7 +1657,8 @@ async function attachAuditSummary(
   testInfo: TestInfo | undefined,
   contextLabel: string,
   url: string,
-  outcomes: EngineOutcome[]
+  outcomes: EngineOutcome[],
+  snapshot?: PageSnapshot
 ): Promise<void> {
   const strict = isStrictMode();
   const { feature, pageState } = evidenceMetadata(testInfo, contextLabel);
@@ -1605,10 +1675,11 @@ async function attachAuditSummary(
     url,
     strict,
     outcomes,
-    snapshot: await collectPageSnapshot(page),
+    snapshot: snapshot ?? await collectPageSnapshot(page),
     summary: `${outcomes.length} engine(s), ${unexpectedCount} unexpected issue(s)`
   };
-  const screenshot = issueFindings.length ? await capturePageSummaryScreenshot(page, issueFindings) : Buffer.alloc(0);
+  const stayedOnScreen = page.url().split('#')[0] === url.split('#')[0];
+  const screenshot = issueFindings.length && stayedOnScreen ? await capturePageSummaryScreenshot(page, issueFindings) : Buffer.alloc(0);
   const attachmentPrefix = `${sanitiseFileName(feature)}-${sanitiseFileName(pageState)}-page-summary`;
   const screenshotFileName = `${evidenceFileBaseName(testInfo, attachmentPrefix)}-screenshot.png`;
 
@@ -1624,26 +1695,67 @@ async function attachAuditSummary(
 export async function accessibilityCheck(page: Page, contextLabel: string, testInfo?: TestInfo): Promise<void> {
   await expect(page.locator('main, #main-content, #content').first()).toBeVisible({ timeout: 30_000 });
 
+  const scannedUrl = page.url();
   const engines = resolveAccessibilityEngines();
   const outcomes: EngineOutcome[] = [];
 
-  if (engines.includes('axe')) {
-    outcomes.push(await runAxeEngine(page, contextLabel, testInfo));
+  const runners = { axe: runAxeEngine, 'wave-like': runWaveLikeEngine, 'screen-reader': runScreenReaderLikeEngine, lighthouse: runLighthouseEngine };
+  for (const engine of engines) {
+    try {
+      outcomes.push(await runners[engine](page, contextLabel, testInfo));
+    } catch {
+      outcomes.push({ engine, status: 'error', issueCount: 0, rules: [], message: 'Scanner or evidence collection failed.' });
+    }
   }
 
-  if (engines.includes('wave-like')) {
-    outcomes.push(await runWaveLikeEngine(page, contextLabel, testInfo));
+  const snapshot = await collectPageSnapshot(page);
+  const interactionFailures: string[] = [];
+  const interactionChecks: Array<{ criterion: string; check: string; outcome: 'passed' | 'finding' }> = [];
+  for (const [criterion, name, run] of [
+    ['ATCE-13', '320px-reflow', () => assertNarrowViewportReflow(page)],
+    ['ATCE-11', 'textual-status-and-error-cues', () => assertTextualStatusAndErrorCues(page)],
+    ['ATCE-7', 'keyboard-skip-link', () => assertKeyboardSkipLinkOperation(page)]
+  ] as const) {
+    try {
+      await run();
+      interactionChecks.push({ criterion, check: name, outcome: 'passed' });
+    } catch (error) {
+      interactionFailures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+      interactionChecks.push({ criterion, check: name, outcome: 'finding' });
+    }
+  }
+  outcomes.push({
+    engine: 'interaction-checks',
+    status: interactionFailures.length ? 'issues-found' : 'passed',
+    issueCount: interactionFailures.length,
+    unexpectedIssueCount: interactionFailures.length,
+    rules: interactionFailures.map((failure) => failure.split(':', 1)[0]),
+    ...(interactionFailures.length ? { message: interactionFailures.join('\n') } : {})
+  });
+
+  await attachAuditSummary(page, testInfo, contextLabel, scannedUrl, outcomes, snapshot);
+  if (testInfo) {
+    await attachAtceCoverage(
+      testInfo, contextLabel, outcomes, interactionChecks.map((check) => ({
+        criterion: Number(check.criterion.slice('ATCE-'.length)),
+        name: check.check,
+        status: check.outcome === 'finding' ? 'failed' : 'passed'
+      }))
+    );
+    const missingDefaultEngines = defaultEngines.filter((engine) => !engines.includes(engine));
+    await testInfo.attach('accessibility-execution.json', {
+      body: JSON.stringify({
+        state: contextLabel, selected: engines, missingDefaultEngines,
+        scanners: outcomes.filter(({ engine }) => engine !== 'interaction-checks').map(({ engine, status }) => ({ engine, status })),
+        interactionChecks
+      }),
+      contentType: 'application/json'
+    });
+    testInfo.annotations.push({ type: 'accessibility-state-audit', description: contextLabel });
   }
 
-  if (engines.includes('screen-reader')) {
-    outcomes.push(await runScreenReaderLikeEngine(page, contextLabel, testInfo));
-  }
-
-  if (engines.includes('lighthouse')) {
-    outcomes.push(await runLighthouseEngine(page, contextLabel, testInfo));
-  }
-
-  await attachAuditSummary(page, testInfo, contextLabel, page.url(), outcomes);
+  const failedEngines = outcomes.filter(({ status }) => status === 'error').map(({ engine }) => engine);
+  if (failedEngines.length) throw new Error(`Accessibility audit incomplete for "${contextLabel}": ${failedEngines.join(', ')}.`);
 
   const issues = outcomes.filter((outcome) => outcome.status !== 'passed' && (outcome.unexpectedIssueCount ?? outcome.issueCount) > 0);
   const strictMode = isStrictMode();
@@ -1660,6 +1772,101 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
     issues.length,
     issueMessage
   ).toBe(0);
+}
+
+async function assertKeyboardSkipLinkOperation(page: Page): Promise<void> {
+  const skipLink = page.locator('#skip-link');
+  const mainContent = page.locator('#main-content-start');
+
+  const originalUrl = new URL(page.url());
+  originalUrl.hash = '';
+  await expect(skipLink).toBeVisible({ timeout: 3_000 });
+  await activateByKeyboard(page, skipLink);
+  await expect(page, 'The skip link should keep the user on the same page').toHaveURL((url) => {
+    const currentUrl = new URL(url);
+    currentUrl.hash = '';
+    return currentUrl.href === originalUrl.href;
+  }, { timeout: 3_000 });
+  await expect(mainContent).toBeFocused({ timeout: 3_000 });
+  await page.keyboard.press('Tab');
+  const focusContinuesWithinMain = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return Boolean(main && document.activeElement && main.contains(document.activeElement));
+  });
+  expect(focusContinuesWithinMain, 'Keyboard focus should continue into the main content').toBe(true);
+}
+
+async function assertNarrowViewportReflow(page: Page): Promise<void> {
+  const originalViewport = page.viewportSize();
+  expect(originalViewport, 'The accessibility project needs a fixed viewport for reflow checks').not.toBeNull();
+  if (!originalViewport) {
+    return;
+  }
+
+  const main = page.locator('main, #main-content, #content').first();
+  const primaryAction = main.locator('button:visible:not([disabled]), input[type="submit"]:visible:not([disabled]), .govuk-button:visible').first();
+  const fallbackAction = main.locator('a[href]:visible, input:visible, select:visible').first();
+  const action = await primaryAction.count() ? primaryAction : fallbackAction;
+  const hasAction = (await action.count()) > 0;
+
+  try {
+    await page.setViewportSize({ width: 320, height: originalViewport.height });
+    await expect(main).toBeVisible({ timeout: 3_000 });
+    await expect(main.locator('h1').first(), 'The primary heading should remain visible at 320px').toBeVisible({ timeout: 3_000 });
+    if (hasAction) {
+      await expect(action, 'A primary action should remain visible at 320px').toBeVisible({ timeout: 3_000 });
+      await expect(action, 'A primary action should remain usable at 320px').toBeEnabled({ timeout: 3_000 });
+      const actionFitsViewport = await action.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
+      });
+      expect(actionFitsViewport, 'A primary action should fit within the 320px viewport').toBe(true);
+    }
+    const hasPageLevelHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasPageLevelHorizontalOverflow, 'The 320px layout should not require horizontal page scrolling').toBe(false);
+  } finally {
+    await page.setViewportSize(originalViewport);
+  }
+}
+
+export async function reachByKeyboardTab(page: Page, target: Locator): Promise<boolean> {
+  await expect(target).toBeVisible();
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+
+  const tabStopSelector = 'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
+  const tabStopCount = await page.locator(tabStopSelector).count();
+  let targetFocused = false;
+  for (let step = 0; step <= tabStopCount; step += 1) {
+    await page.keyboard.press('Tab');
+    targetFocused = await target.evaluate((element) => element === document.activeElement).catch(() => false);
+    if (targetFocused) {
+      break;
+    }
+  }
+
+  return targetFocused;
+}
+
+export async function activateByKeyboard(page: Page, target: Locator, key: 'Enter' | 'Space' = 'Enter'): Promise<void> {
+  expect(await reachByKeyboardTab(page, target), 'The target should be reachable through keyboard Tab navigation').toBe(true);
+  await page.keyboard.press(key);
+}
+
+async function assertTextualStatusAndErrorCues(page: Page): Promise<void> {
+  for (const badge of await page.locator('.govuk-tag:visible, .hmcts-badge:visible').all()) {
+    expect((await badge.innerText()).trim(), 'Status badges should communicate their meaning in text').not.toBe('');
+  }
+
+  for (const summary of await page.locator('.govuk-error-summary:visible').all()) {
+    await expect(summary).toHaveAttribute('role', 'alert');
+    expect((await summary.innerText()).trim(), 'Error summaries should explain the error in text').not.toBe('');
+  }
 }
 
 function formatAccessibilityIssueMessage(contextLabel: string, strictMode: boolean, issues: EngineOutcome[]): string {
@@ -1684,6 +1891,7 @@ function formatAccessibilityIssueMessage(contextLabel: string, strictMode: boole
 }
 
 export const __test__ = {
+  resolveAccessibilityEngines,
   attachAuditSummary,
   attachEvidence,
   buildEvidenceManifestEntry,

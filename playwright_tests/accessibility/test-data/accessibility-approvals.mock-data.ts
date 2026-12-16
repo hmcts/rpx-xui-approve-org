@@ -169,7 +169,7 @@ const organisationUsers = Array.from({ length: ACCESSIBILITY_VISIBLE_PAGE_ROWS }
 
 export const ACCESSIBILITY_PENDING_ORGANISATION_ID = pendingOrganisations[0].organisationIdentifier;
 
-export const ACCESSIBILITY_APPROVALS_MOCK_STATE: StandardOrganisationApprovalsApiMockState = {
+export const ACCESSIBILITY_APPROVALS_MOCK_STATE = {
   organisations: {
     pendingOrganisations,
     activeOrganisations,
@@ -199,4 +199,4 @@ export const ACCESSIBILITY_APPROVALS_MOCK_STATE: StandardOrganisationApprovalsAp
     }
   },
   organisationUsers
-};
+} satisfies StandardOrganisationApprovalsApiMockState;
