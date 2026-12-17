@@ -83,13 +83,9 @@
           <dd class="govuk-summary-list__actions">
           </dd>
         </div>
-        <div class="govuk-summary-list__row govuk-summary-list__row--no-border">
-          <dt class="govuk-summary-list__key">
-            <span class="govuk-heading-m" role="heading" aria-level="2">PBAs</span>
-          </dt>
-          <dd class="govuk-summary-list__value"></dd>
-          <dd class="govuk-summary-list__actions"></dd>
-        </div>
+      </dl>
+      <h2 class="govuk-heading-m" *ngIf="org">PBAs</h2>
+      <dl class="govuk-summary-list" *ngIf="org">
 
         <ng-container  *ngFor="let pba of pbaNumbers(); let i = index">
           <div class="govuk-summary-list__row govuk-summary-list__row--no-border">
