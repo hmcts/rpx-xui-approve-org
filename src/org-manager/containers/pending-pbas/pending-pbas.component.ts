@@ -74,7 +74,7 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
           result.organisations.forEach((renderableOrganisation) => {
             this.orgsWithPendingPBAs.push({
               organisationId: renderableOrganisation.organisationIdentifier ? renderableOrganisation.organisationIdentifier : '',
-              admin: `${renderableOrganisation.superUser.firstName} ${renderableOrganisation.superUser.lastName}`,
+              admin: [renderableOrganisation.superUser?.firstName, renderableOrganisation.superUser?.lastName].filter(Boolean).join(' '),
               name: renderableOrganisation ? renderableOrganisation.organisationName : '',
               pbaNumbers: renderableOrganisation ? renderableOrganisation.pbaNumbers : [],
               adminEmail: renderableOrganisation.superUser?.email ?? ''
