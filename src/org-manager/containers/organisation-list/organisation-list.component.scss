@@ -1,16 +1,28 @@
+@use 'govuk-frontend/dist/govuk/base' as *;
+
 .organisation-table-container {
   overflow-x: auto;
 }
 
-.govuk-table__cell {
-  &.no-wrap {
-    white-space: nowrap;
-  }
+.govuk-table__header.no-wrap,
+.govuk-table__cell.no-wrap {
+  white-space: nowrap;
+}
 
-  &:not(.no-wrap) {
-    // Allow long names and emails to shrink the table's minimum column widths.
-    overflow-wrap: anywhere;
-  }
+.govuk-table__cell:not(.no-wrap) {
+  // Allow long names and emails to shrink the table's minimum column widths.
+  overflow-wrap: anywhere;
+  word-wrap: break-word;
+
+  -ms-word-break: break-all;
+  /* Instead use this non-standard one: */
+  word-break: break-word;
+
+  /* Adds a hyphen where the word breaks, if supported (No Blink) */
+  -ms-hyphens: auto;
+  -moz-hyphens: auto;
+  -webkit-hyphens: auto;
+  hyphens: auto;
 }
 
 .organisation-status-tag {
@@ -33,5 +45,53 @@
   &.govuk-tag--grey {
     color: #383f43;
     background-color: #eeefef;
+  }
+}
+
+.govuk-table .registration-sort-button {
+  display: inline-flex;
+  align-items: baseline;
+  column-gap: 15px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+
+  &::before,
+  &::after {
+    content: none;
+  }
+
+  &:focus {
+    @include govuk-focused-text;
+  }
+}
+
+.registration-sort-arrow {
+  display: inline-flex;
+  flex-direction: column;
+  align-self: center;
+  align-items: center;
+  width: 16px;
+  color: #231f20;
+  font-size: 16px;
+  line-height: 1;
+
+  &::before {
+    content: '\25b2';
+  }
+
+  [aria-sort='descending'] &::before,
+  th:not([aria-sort]) &::after {
+    content: '\25bc';
+  }
+
+  th:not([aria-sort]) & {
+    font-size: 10px;
+    line-height: 0.8;
   }
 }

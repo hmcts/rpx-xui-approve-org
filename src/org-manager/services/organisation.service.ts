@@ -5,6 +5,10 @@ import { environment } from '../../environments/environment';
 import { SearchOrganisationRequest } from '../../models/dtos';
 import { Organisation } from '../models/organisation';
 
+interface PaginationReset {
+  resetSort: boolean;
+}
+
 @Injectable()
 export class OrganisationService {
   public singleOrgUrl = environment.singleOrgUrl;
@@ -13,7 +17,7 @@ export class OrganisationService {
   public orgUsersUrl = environment.organisationUsersUrl;
   public organisationsUrl = environment.organisationsUrl;
   private readonly organisationSearchString: Subject<string> = new Subject<string>();
-  private readonly resetPagination: Subject<boolean> = new Subject<boolean>();
+  private readonly resetPagination = new Subject<PaginationReset>();
   constructor(private readonly http: HttpClient) {}
 
   public organisationSearchStringChange(): Observable<string> {
@@ -24,12 +28,12 @@ export class OrganisationService {
     this.organisationSearchString.next(value || '');
   }
 
-  public paginationParametersReset(): Observable<boolean> {
+  public paginationParametersReset(): Observable<PaginationReset> {
     return this.resetPagination.asObservable();
   }
 
-  public resetPaginationParameters() {
-    this.resetPagination.next(true);
+  public resetPaginationParameters(resetSort = false): void {
+    this.resetPagination.next({ resetSort });
   }
 
   public fetchOrganisations(): Observable<Organisation[]> {
