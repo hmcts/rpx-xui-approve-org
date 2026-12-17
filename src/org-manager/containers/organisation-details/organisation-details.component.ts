@@ -137,6 +137,11 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   }
 
   public onGoBack() {
+    if (this.showUsers) {
+      this.showUsersTab(false);
+      return;
+    }
+
     this.router.navigateByUrl(this.isActiveOrg ? '/active-organisation' : '/pending-organisations');
   }
 
