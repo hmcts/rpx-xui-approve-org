@@ -96,6 +96,47 @@ test.describe('Playwright integration: pending organisations', { tag: ['@pending
       organisationTableRowsFromMockData(pendingOrganisations)
     );
   });
+
+  test('Pending and review approval pages keep keyboard focus on the decision form and quick links', async ({ page }) => {
+    const approvalOrganisations = (['PENDING', 'REVIEW'] as const).map((status) =>
+      createMockOrganisation({
+        organisationIdentifier: `KEYBOARD-${status}`,
+        name: `${status} Keyboard Test Org`,
+        status,
+        paymentAccount: [],
+        pendingPaymentAccount: ['PBA8100003']
+      }));
+
+    await setupCommonOrganisationApiMocks(page, {
+      pendingOrganisations: approvalOrganisations,
+      singleOrganisationsById: Object.fromEntries(
+        approvalOrganisations.map((organisation) => [organisation.organisationIdentifier, organisation] as const)
+      )
+    });
+    await setupPbaAccountsApiMock(page, ['Mock Liberata Account']);
+    await setupLovRefDataApiMock(page, []);
+    await ensureAuthenticatedPage(page, 'base');
+
+    for (const organisation of approvalOrganisations) {
+      await page.goto(new URL(`/organisation-details/${organisation.organisationIdentifier}`, config.baseUrl).toString());
+      const detailsPanel = page.locator('app-org-details-info:visible, app-org-details-info-old:visible').first();
+      await expect(detailsPanel.getByRole('heading', { name: 'Approve organisation' })).toBeVisible();
+      await expect(detailsPanel.getByRole('tab')).toHaveCount(0);
+
+      const approveRadio = detailsPanel.getByRole('radio', { name: 'Approve it' });
+      let approveRadioReached = false;
+      for (let tabPress = 0; tabPress < 80 && !approveRadioReached; tabPress += 1) {
+        await page.keyboard.press('Tab');
+        approveRadioReached = await approveRadio.evaluate((radio) => radio === document.activeElement);
+      }
+      expect(approveRadioReached).toBe(true);
+      await expect(approveRadio).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(detailsPanel.getByRole('button', { name: 'Submit' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(detailsPanel.getByRole('link', { name: 'Check SRA' })).toBeFocused();
+    }
+  });
 });
 
 test.describe('Playwright integration: pending organisations search', { tag: ['@pending-orgs', '@search', '@positive'] }, () => {

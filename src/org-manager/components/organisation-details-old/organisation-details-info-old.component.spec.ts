@@ -61,12 +61,15 @@ describe('OrganisationDetailsInfoComponent', () => {
     it('should show heading and titles', () => {
       const headingContent = fixture.debugElement.nativeElement.querySelector('h1.govuk-heading-xl').textContent;
       expect(headingContent).toContain('Approve organisation');
-      let titleContent = fixture.debugElement.queryAll(By.css('.govuk-heading-m'))[0].nativeElement.textContent;
-      expect(titleContent).toContain('Quick links');
-      titleContent = fixture.debugElement.queryAll(By.css('.govuk-heading-m'))[1].nativeElement.textContent;
-      expect(titleContent).toContain('Organisation details');
-      titleContent = fixture.debugElement.queryAll(By.css('.govuk-heading-m'))[2].nativeElement.textContent;
-      expect(titleContent).toContain('PBAs');
+      const titles = fixture.debugElement.queryAll(By.css('.govuk-heading-m'))
+        .map((heading) => heading.nativeElement.textContent.trim());
+      expect(titles).toEqual(['Organisation details', 'PBAs', 'Quick links']);
+    });
+
+    it('should place quick links after the organisation details in DOM order', () => {
+      const form = fixture.nativeElement.querySelector('form');
+      const quickLinks = fixture.nativeElement.querySelector('#quick-links');
+      expect(form.compareDocumentPosition(quickLinks)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     it('should show organisation details', () => {
