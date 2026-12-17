@@ -77,8 +77,7 @@ export class PendingPBAsComponent implements OnInit, OnDestroy {
               admin: `${renderableOrganisation.superUser.firstName} ${renderableOrganisation.superUser.lastName}`,
               name: renderableOrganisation ? renderableOrganisation.organisationName : '',
               pbaNumbers: renderableOrganisation ? renderableOrganisation.pbaNumbers : [],
-              adminEmail: renderableOrganisation.superUser ? renderableOrganisation.superUser.email : ''
-
+              adminEmail: renderableOrganisation.superUser?.email ?? ''
             } as RenderableOrganisation);
           });
           this.pendingPBAsCount = result.total_records;
