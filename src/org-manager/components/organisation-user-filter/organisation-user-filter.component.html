@@ -1,0 +1,24 @@
+<ng-container [formGroup]="userFilters">
+  <div class="govuk-grid-column-two-thirds">
+    <div class="govuk-form-group">
+      <h2 class="govuk-label-wrapper">
+        <label class="govuk-label govuk-label--m" for="organisation-user-name">Filter by name</label>
+      </h2>
+      <div id="organisation-user-name-hint" class="govuk-hint">
+        Enter at least {{minSearchCharacters}} characters to begin filtering by name or email address
+      </div>
+      <input id="organisation-user-name" class="govuk-input" type="text"
+        aria-describedby="organisation-user-name-hint" formControlName="name" [matAutocomplete]="userAutocomplete">
+      <mat-autocomplete #userAutocomplete="matAutocomplete" [displayWith]="displayUser">
+        @for (user of userSuggestions; track user.userIdentifier) {
+          <mat-option class="govuk-body" [value]="user">{{displayUser(user)}}</mat-option>
+        } @empty {
+          @if (searchingUsers) {
+            <mat-option class="govuk-body" disabled>No results found</mat-option>
+          }
+        }
+      </mat-autocomplete>
+    </div>
+    <xuilib-gov-select [group]="userFilters" [config]="userStatusConfig" [items]="userStatuses"></xuilib-gov-select>
+  </div>
+</ng-container>

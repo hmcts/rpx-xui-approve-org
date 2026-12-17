@@ -198,8 +198,38 @@ describe('organisation/index', () => {
 
       await getHandler(mockReq, mockRes, mockNext);
 
-      expect(mockReq.http.get).to.have.been.calledWith(sinon.match(/12345\/users/));
+      expect(mockReq.http.get).to.have.been.calledWith(sinon.match(/12345\/users\?size=50&page=1/));
       expect(mockRes.send).to.have.been.calledWith(userData);
+    });
+
+    it('should request a single organisation user with roles', async () => {
+      mockReq.query = { usersOrgId: '12345', userIdentifier: 'user+identifier', page: '1', version: 'v2' };
+      const userData = { users: [{ userIdentifier: 'user+identifier', roles: ['pui-case-manager'] }] };
+      mockReq.http.get.resolves({ data: userData });
+      const router = require('./index').default;
+      const getHandler = router.stack.find((layer) =>
+        layer.route?.path === '/' && layer.route.methods.get
+      ).route.stack[0].handle;
+
+      await getHandler(mockReq, mockRes, mockNext);
+
+      expect(mockReq.http.get).to.have.been.calledWith(
+        'https://rd-professional-api.example.com/refdata/internal/v1/organisations/12345/users?userIdentifier=user%2Bidentifier&returnRoles=true'
+      );
+      expect(mockRes.send).to.have.been.calledWith(userData);
+    });
+
+    it('should reject a lookup with multiple user identifiers', async () => {
+      mockReq.query = { usersOrgId: '12345', userIdentifier: ['user-one', 'user-two'] };
+      const router = require('./index').default;
+      const getHandler = router.stack.find((layer) =>
+        layer.route?.path === '/' && layer.route.methods.get
+      ).route.stack[0].handle;
+
+      await getHandler(mockReq, mockRes, mockNext);
+
+      expect(mockRes.status).to.have.been.calledWith(400);
+      expect(mockReq.http.get).not.to.have.been.called;
     });
 
     it('should handle console.log for organisationUrl', async () => {
