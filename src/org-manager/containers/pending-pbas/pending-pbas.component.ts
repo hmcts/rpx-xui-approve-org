@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { LoadingService } from '@hmcts/rpx-xui-common-lib';
 import { merge, Observable, Subject, Subscription } from 'rxjs';
@@ -20,6 +20,7 @@ type PbaSortField = 'organisationName' | 'dateReceived';
   selector: 'app-pending-pbas',
   templateUrl: './pending-pbas.component.html',
   styleUrls: ['../organisation-list/organisation-list.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PendingPBAsComponent implements OnInit, OnDestroy {
