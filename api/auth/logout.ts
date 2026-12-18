@@ -6,10 +6,12 @@ import { clearLocalSession, refreshSessionRoles, SessionRoleUser } from './sessi
 import { saveCurrentRoleSession, trackRoleSession } from './session-write';
 
 const logger = getLogger('auth/logout');
-const IDAM_USERINFO_TIMEOUT_MS = 5000;
+const IDAM_KEEPALIVE_TIMEOUT_MS = 5000;
 const IDAM_REVOCATION_TIMEOUT_MS = 5000;
 
 type PassportSession = Request['session'] & { passport?: { user?: SessionRoleUser } };
+
+const logoutKeepAlive = new WeakMap<Request, { timer: NodeJS.Timeout; completed: boolean }>();
 
 export function isLogoutRequest(req: Request): boolean {
   return (req.method === 'GET' || req.method === 'HEAD')
@@ -29,7 +31,7 @@ export async function logoutLocally(req: Request, res: Response): Promise<void> 
   sendLogoutResponse(req, res);
 }
 
-export function createOidcLogout(
+export function createLogout(
   strategy: Pick<typeof oidc, 'getAuthorization' | 'getSSOLogoutUrl' | 'urlFromToken'>,
   options: Pick<AuthOptions, 'clientID' | 'clientSecret' | 'logoutURL'>
 ): typeof oidc.logout {
@@ -79,8 +81,12 @@ export function createOidcLogout(
   };
 }
 
-export function refreshLogoutSessionRoles(user: SessionRoleUser): Promise<void> {
-  return refreshSessionRoles(user, AbortSignal.timeout(IDAM_USERINFO_TIMEOUT_MS));
+export function beginLogoutRoleVerification(req: Request): boolean {
+  const check = logoutKeepAlive.get(req);
+  if (check) {
+    clearTimeout(check.timer);
+  }
+  return !check?.completed;
 }
 
 export async function continueVerifiedLogout(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -100,16 +106,40 @@ export async function continueVerifiedLogout(req: Request, res: Response, next: 
 export function guardPendingLogout(keepAlive: typeof oidc.keepAliveHandler): typeof oidc.keepAliveHandler {
   return (req, res, next) => {
     trackRoleSession(req);
-    if (isLogoutRequest(req)) {
-      const user = (req.session as PassportSession)?.passport?.user;
-      if (user?.rolesNeedRefresh) {
-        return refreshLogoutSessionRoles(user).then(
-          () => continueVerifiedLogout(req, res, next),
-          () => logoutLocally(req, res)
-        ).catch(next);
+    if (!isLogoutRequest(req)) {
+      return keepAlive(req, res, next);
+    }
+
+    const user = (req.session as PassportSession)?.passport?.user;
+    if (user?.rolesNeedRefresh) {
+      return refreshSessionRoles(user).then(
+        () => continueVerifiedLogout(req, res, next),
+        () => logoutLocally(req, res)
+      ).catch(next);
+    }
+
+    // The SDK checks or refreshes tokens before reaching the logout handler.
+    const check = {
+      timer: setTimeout(() => finish(new Error('IDAM keepalive timed out')), IDAM_KEEPALIVE_TIMEOUT_MS).unref(),
+      completed: false
+    };
+    logoutKeepAlive.set(req, check);
+
+    function finish(error?: unknown): void {
+      if (check.completed) {
+        return;
+      }
+      check.completed = true;
+      clearTimeout(check.timer);
+      if (error) {
+        logger.warn('Could not complete IDAM keepalive during logout');
+        void logoutLocally(req, res).catch(next);
+      } else {
+        next();
       }
     }
-    return keepAlive(req, res, next);
+
+    return keepAlive(req, res, finish).catch(finish);
   };
 }
 

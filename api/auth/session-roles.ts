@@ -7,6 +7,7 @@ import { COOKIE_ROLES } from '../configuration/references';
 import { createRoleSessionCheck } from './session-write';
 
 const ROLES_COOKIE_SESSION_CHECK_TIMEOUT_MS = 1000;
+const IDAM_USERINFO_TIMEOUT_MS = 5000;
 
 export interface SessionRoleUser {
   rolesNeedRefresh?: boolean;
@@ -104,7 +105,7 @@ async function awaitWithDeadline<T>(operation: Promise<T>, deadline: AbortSignal
   }
 }
 
-export async function refreshSessionRoles(user: SessionRoleUser, deadline?: AbortSignal): Promise<void> {
+export async function refreshSessionRoles(user: SessionRoleUser): Promise<void> {
   // The Passport profile retains the sign-in subject after the token set is replaced.
   const expectedSubject = user.userinfo.sub;
   if (typeof expectedSubject !== 'string' || !expectedSubject.trim()) {
@@ -117,10 +118,9 @@ export async function refreshSessionRoles(user: SessionRoleUser, deadline?: Abor
     throw new Error('Unable to load roles without an OIDC client and access token');
   }
 
-  deadline?.throwIfAborted();
-  const lookup = client.userinfo(token);
+  const deadline = AbortSignal.timeout(IDAM_USERINFO_TIMEOUT_MS);
   // Apply the deadline before any role changes so a late response cannot update the session.
-  const { roles, sub } = await (deadline ? awaitWithDeadline(lookup, deadline) : lookup);
+  const { roles, sub } = await awaitWithDeadline(client.userinfo(token), deadline);
   if (sub !== expectedSubject) {
     throw new OidcSignInRequiredError('UserInfo subject does not match the authenticated session');
   }

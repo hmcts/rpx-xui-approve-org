@@ -15,7 +15,7 @@ import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
 import { attach } from './index';
-import { createOidcLogout, guardPendingLogout } from './logout';
+import { createLogout, guardPendingLogout } from './logout';
 import type { SessionRoleUser } from './session-roles';
 import * as appInsights from '../lib/appInsights';
 import * as log4jui from '../lib/log4jui';
@@ -452,7 +452,7 @@ describe('auth/index', () => {
           useRoutes: true,
           useCSRF: true
         };
-        strategy.logout = createOidcLogout(strategy, authOptions);
+        strategy.logout = createLogout(strategy, authOptions);
         app.use(strategy.configure(authOptions));
         app.use('/api', csrf(), routes);
         app.post('/api/fixture/csrf', (_req, res) => res.sendStatus(204));
@@ -561,6 +561,29 @@ describe('auth/index', () => {
           }
         };
       }
+
+      it('should return a retryable error if UserInfo stalls on a protected request', async () => {
+        const lateLookup = pauseUserInfo(['xui-approver-userdata']);
+        userinfo.onFirstCall().callsFake(lateLookup.lookup);
+        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        sinon.stub(AbortSignal, 'timeout').callThrough().withArgs(5000).callsFake(() => timeout(50));
+
+        const first = fetch(`${baseUrl}/api/organisations`, { ...options, signal: timeout(1500) });
+        await lateLookup.started;
+        try {
+          const unavailable = await first;
+          expect(unavailable.status).to.equal(503);
+          await unavailable.text();
+          expect(mockAxiosInstance.get).not.to.have.been.called;
+        } finally {
+          lateLookup.release();
+        }
+
+        const recovered = await fetch(`${baseUrl}/api/user/details`, options);
+        expect(recovered.status).to.equal(200);
+        expect((await recovered.json()).roles).to.deep.equal(['prd-admin']);
+      });
 
       for (const fails of [false, true]) {
         it(`should reuse the verified roles when a concurrent retry ${fails ? 'fails temporarily' : 'also succeeds'}`, async () => {
@@ -780,6 +803,35 @@ describe('auth/index', () => {
       ];
 
       for (const mode of logoutModes) {
+        it(`should complete ${mode.name} logout when IDAM token refresh fails before UserInfo`, async () => {
+          refresh.rejects(new Error('IDAM unavailable'));
+
+          await expectLocalLogout(mode.query, mode.redirect);
+          expect(userinfo).not.to.have.been.called;
+        });
+
+        it(`should complete ${mode.name} logout when IDAM token refresh stalls before UserInfo`, async () => {
+          let completeRefresh: (value: object) => void;
+          refresh.returns(new Promise((resolve) => {
+            completeRefresh = resolve;
+          }));
+          const schedule = global.setTimeout;
+          sinon.stub(global, 'setTimeout').callThrough().withArgs(sinon.match.func, 5000).callsFake((callback) => schedule(callback, 50));
+          options.signal = AbortSignal.timeout(1500);
+
+          try {
+            await expectLocalLogout(mode.query, mode.redirect);
+          } finally {
+            completeRefresh({ access_token: 'late-access-token', refresh_token: 'late-refresh-token' });
+          }
+          await new Promise<void>((resolve) => setImmediate(resolve));
+
+          expect(refresh).to.have.been.calledOnce;
+          expect(userinfo).not.to.have.been.called;
+          expect(revokeToken).not.to.have.been.called;
+          await expectSessionDeleted();
+        });
+
         it(`should complete ${mode.name} logout if UserInfo fails during refresh`, async () => {
           userinfo.rejects(new Error('IDAM unavailable'));
 

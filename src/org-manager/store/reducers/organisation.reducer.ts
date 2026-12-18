@@ -81,6 +81,7 @@ export function reducer(
       };
     }
 
+    case fromActions.OrgActionTypes.LOAD_ORGANISATION_USERS:
     case fromActions.OrgActionTypes.RESET_ORGANISATION_USERS: {
       return {
         ...state,

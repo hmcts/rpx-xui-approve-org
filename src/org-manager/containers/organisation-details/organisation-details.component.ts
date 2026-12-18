@@ -1,15 +1,17 @@
+import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
 import { Store, select } from '@ngrx/store';
-import { asapScheduler, Observable, Subscription, of } from 'rxjs';
-import { filter, map, observeOn, switchMap, take, tap } from 'rxjs/operators';
+import { asapScheduler, defer, EMPTY, Observable, of, Subscription, throwError } from 'rxjs';
+import { catchError, filter, map, observeOn, retry, switchMap, take, tap } from 'rxjs/operators';
 import { AppConstants } from '../../../app/app.constants';
 import { GetUserDetails, getAppState } from '../../../app/store';
 import { AppUtils } from '../../../app/utils/app-utils';
 import { UsersService } from '../../../org-manager/services';
 import { LovRefDataModel } from '../../../shared/models/lovRefData.model';
 import { LovRefDataService } from '../../../shared/services/lov-ref-data.service';
+import { handleFatalErrors, WILDCARD_SERVICE_DOWN } from '../../../shared/utils/handle-fatal-errors';
 import { UserApprovalGuard } from '../../guards/users-approval.guard';
 import { OrganisationUserListModel, OrganisationVM } from '../../models/organisation';
 import { OrganisationService } from '../../services/organisation.service';
@@ -84,8 +86,16 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
             this.organisationTypes = orgTypes;
           });
         }
-        return this.organisationService.getSingleOrganisation({ id: this.orgId, version: newRegisterOrgFeature ? 'v2' : 'v1' })
-          .pipe(take(1), map((apiOrg) => AppUtils.mapOrganisation(apiOrg)));
+        const request = { id: this.orgId, version: newRegisterOrgFeature ? 'v2' : 'v1' };
+        return defer(() => this.organisationService.getSingleOrganisation(request)).pipe(
+          retry({ count: 1, delay: (error: HttpErrorResponse) => this.waitForRolesToRetry(error) }),
+          take(1),
+          map((apiOrg) => AppUtils.mapOrganisation(apiOrg)),
+          catchError((error: HttpErrorResponse) => {
+            handleFatalErrors(error.status, this.router, WILDCARD_SERVICE_DOWN);
+            return EMPTY;
+          })
+        );
       })
     ).subscribe((organisationVM) => {
       this.organisationId = organisationVM.organisationId;
@@ -116,12 +126,8 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
       }
 
       if (this.isActiveOrg && this.organisationId) {
-        this.userDetailsRetrySubscription ??= this.store.select(getAppState).pipe(
-          filter(({ loading, userDetails, userDetailsError }) => !loading && (!!userDetails || userDetailsError !== null)),
-          take(1),
-          filter(({ userDetailsError }) => userDetailsError === 'unavailable'),
-          // Dispatch after the failed request has left the effect's exhaustMap.
-          observeOn(asapScheduler)
+        this.userDetailsRetrySubscription ??= this.settledUserDetails().pipe(
+          filter(({ userDetailsError }) => userDetailsError === 'unavailable')
         ).subscribe(() => this.store.dispatch(new GetUserDetails()));
 
         try {
@@ -141,6 +147,32 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
       }
       this.orgs$ = of(organisationVM);
     });
+  }
+
+  private settledUserDetails() {
+    return this.store.select(getAppState).pipe(
+      filter(({ loading, userDetails, userDetailsError }) => !loading && (!!userDetails || userDetailsError !== null)),
+      take(1),
+      // Dispatch after the completed request has left the effect's exhaustMap.
+      observeOn(asapScheduler)
+    );
+  }
+
+  private waitForRolesToRetry(error: HttpErrorResponse): Observable<unknown> {
+    if (error.status !== HttpStatusCode.ServiceUnavailable) {
+      return throwError(() => error);
+    }
+
+    return this.settledUserDetails().pipe(
+      switchMap((state) => {
+        if (state.userDetailsError !== 'unavailable') {
+          return of(state);
+        }
+        this.store.dispatch(new GetUserDetails());
+        return this.settledUserDetails();
+      }),
+      switchMap(({ userDetails }) => userDetails ? of(userDetails) : throwError(() => error))
+    );
   }
 
   private getAllUsers(orgId: string) {

@@ -19,7 +19,7 @@ import { AuthService } from '../../../services/auth/auth.service';
 import { SessionStorageService } from '../../../shared/services/session-storage.service';
 import * as fromOrganisationPendingStore from '../../store';
 import { OrganisationDetailsComponent } from './organisation-details.component';
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 
 @Component({
   selector: 'app-mock',
@@ -247,6 +247,39 @@ describe('OrganisationDetailsComponent', () => {
         pageNo: 0
       }));
       expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+      http.expectNone('/api/user/details');
+    }));
+  }
+
+  for (const userDetailsAlsoFails of [false, true]) {
+    it(`retries the organisation after roles recover when User Details ${userDetailsAlsoFails ? 'also gets a 503' : 'is pending'}`, fakeAsync(() => {
+      fixture.destroy();
+      roleService.roles = [];
+      const http = TestBed.inject(HttpTestingController);
+      const organisation = new Subject<typeof MOCKED_ORGANISATION>();
+      mockedOrganisationService.getSingleOrganisation.calls.reset();
+      mockedOrganisationService.getSingleOrganisation.and.returnValues(organisation, of(MOCKED_ORGANISATION));
+      store.dispatch(new fromRoot.GetUserDetails());
+      let userDetails = http.expectOne('/api/user/details');
+      fixture = TestBed.createComponent(OrganisationDetailsComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+
+      organisation.error(new HttpErrorResponse({ status: 503 }));
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+      if (userDetailsAlsoFails) {
+        userDetails.flush(null, { status: 503, statusText: 'Service Unavailable' });
+        flushMicrotasks();
+        userDetails = http.expectOne('/api/user/details');
+        expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+      }
+      userDetails.flush({ roles: ['prd-admin', AppConstants.XUI_APPROVAL_ROLE] });
+      flushMicrotasks();
+
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(2);
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledWith({ id: 'orgTestId', version: 'v2' });
+      expect(component.organisationId).toBe(MOCKED_ORGANISATION.organisationIdentifier);
+      expect(component.isXuiApproverUserdata).toBeTrue();
       http.expectNone('/api/user/details');
     }));
   }

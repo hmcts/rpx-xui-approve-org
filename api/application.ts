@@ -6,8 +6,8 @@ import { existsSync, readFileSync } from 'fs';
 import helmet from 'helmet';
 import * as path from 'path';
 import * as healthcheck from '@hmcts/nodejs-healthcheck';
-import { AuthOptions, csp, oidc, SECURITY_POLICY, SESSION, xuiNode } from '@hmcts/rpx-xui-node-lib';
-import { createOidcLogout, guardedOidcKeepAlive } from './auth/logout';
+import { AuthOptions, csp, oauth2, oidc, SECURITY_POLICY, SESSION, xuiNode } from '@hmcts/rpx-xui-node-lib';
+import { createLogout, guardedOidcKeepAlive } from './auth/logout';
 import { environmentCheckText, getConfigValue, getEnvironment, showFeature } from './configuration';
 import { ERROR_NODE_CONFIG_ENV, SESSION_COOKIE_NAME } from './configuration/constants';
 import {
@@ -222,10 +222,11 @@ const nodeLibOptions = {
 
 const type = showFeature(FEATURE_OIDC_ENABLED) ? 'oidc' : 'oauth2';
 nodeLibOptions.auth[type] = options;
+const strategy = type === 'oidc' ? oidc : oauth2;
+strategy.logout = createLogout(strategy, options);
 if (type === 'oidc') {
   // The library mounts keepalive before its logout route.
   oidc.keepAliveHandler = guardedOidcKeepAlive;
-  oidc.logout = createOidcLogout(oidc, options);
 }
 
 app.use(bodyParser.json({ limit: '5mb' }));

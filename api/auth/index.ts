@@ -6,7 +6,7 @@ import { client } from '../lib/appInsights';
 import { http } from '../lib/http';
 import * as log4jui from '../lib/log4jui';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
-import { continueVerifiedLogout, isLogoutRequest, logoutLocally, refreshLogoutSessionRoles } from './logout';
+import { beginLogoutRoleVerification, continueVerifiedLogout, isLogoutRequest, logoutLocally } from './logout';
 import {
   invalidateUnverifiedSession,
   OidcSignInRequiredError,
@@ -55,6 +55,10 @@ async function commitRoleSession(req: EnhancedRequest, res: Response, reuseOnly 
 }
 
 const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction) => {
+  const loggingOut = req.isRefresh && isLogoutRequest(req);
+  if (loggingOut && !beginLogoutRoleVerification(req)) {
+    return;
+  }
   const user: SessionRoleUser = req.session.passport.user;
 
   if (!req.isRefresh) {
@@ -64,7 +68,6 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
 
   user.rolesNeedRefresh = true;
   user.userinfo.roles = [];
-  const loggingOut = isLogoutRequest(req);
   const continueRequest = async () => {
     if (loggingOut) {
       return continueVerifiedLogout(req, res, next);
@@ -76,8 +79,7 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
     next();
   };
 
-  const roleVerification = loggingOut ? refreshLogoutSessionRoles(user) : refreshSessionRoles(user);
-  return roleVerification.then(continueRequest, (error: unknown) => {
+  return refreshSessionRoles(user).then(continueRequest, (error: unknown) => {
     const signInRequired = error instanceof OidcSignInRequiredError;
     logger.warn(signInRequired ? error.message : 'Could not reload roles after refreshing the session');
     if (loggingOut) {
