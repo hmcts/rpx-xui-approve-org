@@ -5,13 +5,14 @@ import { TestBed, waitForAsync } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
-import { ExuiCommonLibModule, ManageSessionServices, RoleGuard, windowToken } from '@hmcts/rpx-xui-common-lib';
+import { ExuiCommonLibModule, ManageSessionServices, windowToken } from '@hmcts/rpx-xui-common-lib';
 import { EffectsModule } from '@ngrx/effects';
 import { StoreModule } from '@ngrx/store';
 import { CookieService } from 'ngx-cookie';
 import { LoggerTestingModule } from 'ngx-logger/testing';
 import { Observable, of } from 'rxjs';
 import { AuthService } from 'src/services/auth/auth.service';
+import { SessionRoleGuard } from 'src/services/auth/session-role.guard';
 import { SharedModule } from 'src/shared/shared.module';
 import { ROUTES } from './app.routes';
 import { RedirectComponent } from './containers';
@@ -84,7 +85,7 @@ describe('AppRoutes', () => {
         LoggerService,
         MonitoringService,
         { provide: AuthService, useValue: authServiceMock },
-        { provide: RoleGuard, useValue: roleGuardMock },
+        { provide: SessionRoleGuard, useValue: roleGuardMock },
         {
           provide: windowToken,
           useValue: windowMock

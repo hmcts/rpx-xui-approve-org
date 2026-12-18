@@ -1,8 +1,9 @@
 import { ModuleWithProviders } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
-import { RoleGuard, RoleMatching } from '@hmcts/rpx-xui-common-lib';
+import { RoleMatching } from '@hmcts/rpx-xui-common-lib';
 
 import { AuthGuard } from '../services/auth/auth.guard';
+import { SessionRoleGuard } from '../services/auth/session-role.guard';
 import { ActiveOrganisationsComponent } from './containers';
 import { ApproveOrganisationComponent } from './containers/approve-organisation';
 import { ApproveOrganisationSuccessComponent } from './containers/approve-organisation-success';
@@ -34,13 +35,13 @@ export const ROUTES: Routes = [
       {
         path: 'pending',
         component: PendingOrganisationsComponent,
-        canActivate: [AuthGuard, RoleGuard],
+        canActivate: [AuthGuard, SessionRoleGuard],
         data: { needsRole: ['prd-admin'], roleMatching: RoleMatching.ALL, title: 'Pending organisations' }
       },
       {
         path: 'pbas',
         component: PendingPBAsComponent,
-        canActivate: [AuthGuard, RoleGuard],
+        canActivate: [AuthGuard, SessionRoleGuard],
         data: { needsRole: ['prd-admin'], roleMatching: RoleMatching.ALL, title: 'Pending PBAs' }
       },
       {
@@ -53,7 +54,7 @@ export const ROUTES: Routes = [
   {
     path: 'pbas/new/:orgId',
     component: NewPBAsComponent,
-    canActivate: [AuthGuard, RoleGuard],
+    canActivate: [AuthGuard, SessionRoleGuard],
     data: { needsRole: ['prd-admin'], roleMatching: RoleMatching.ALL, title: 'New PBAs' }
   },
   { path: 'pending-organisations', pathMatch: 'full', redirectTo: 'organisation/pending' },

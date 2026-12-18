@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component, DestroyRef, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -27,6 +28,7 @@ export class RedirectComponent implements OnInit {
   constructor(
     private readonly store: Store<State>,
     private readonly router: Router,
+    private readonly location: Location,
     private readonly authService: AuthService,
     private readonly destroyRef: DestroyRef
   ) {}
@@ -38,6 +40,11 @@ export class RedirectComponent implements OnInit {
       take(1),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe(({ roles }) => {
+      const returnUrl = (this.location.getState() as { returnUrl?: string } | null)?.returnUrl;
+      if (returnUrl) {
+        this.router.navigateByUrl(returnUrl, { replaceUrl: true });
+        return;
+      }
       this.router.navigate([this.getRedirectUrl(roles)]);
     });
   }
