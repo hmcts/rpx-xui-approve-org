@@ -1,4 +1,4 @@
-import { AUTH, oidc } from '@hmcts/rpx-xui-node-lib';
+import { AUTH, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
@@ -13,7 +13,7 @@ describe('auth/index', () => {
   let configMock: any;
   let httpStub: any;
   let mockAxiosInstance: any;
-  let xuiNodeStub: any;
+  let onStub: sinon.SinonStub;
   let appInsightsClientStub: any;
   let loggerStub: any;
   let userinfo: sinon.SinonStub;
@@ -26,9 +26,7 @@ describe('auth/index', () => {
     mockAxiosInstance = createMockAxiosInstance();
     httpStub = sinon.stub().returns(mockAxiosInstance);
 
-    xuiNodeStub = {
-      on: sinon.stub()
-    };
+    onStub = sinon.stub(xuiNode, 'on').returns(xuiNode);
 
     appInsightsClientStub = {
       trackEvent: sinon.stub()
@@ -46,8 +44,6 @@ describe('auth/index', () => {
     sinon.stub(require('../lib/http'), 'http').callsFake(httpStub);
     sinon.stub(appInsights, 'client').value(appInsightsClientStub);
     sinon.stub(log4jui, 'getLogger').returns(loggerStub);
-    const rpxXuiNodeLib = require('@hmcts/rpx-xui-node-lib');
-    sinon.stub(rpxXuiNodeLib, 'xuiNode').value(xuiNodeStub);
   });
 
   afterEach(() => {
@@ -103,18 +99,18 @@ describe('auth/index', () => {
       delete require.cache[require.resolve('./index')];
       require('./index');
 
-      expect(xuiNodeStub.on).to.have.callCount(2);
-      expect(xuiNodeStub.on).to.have.been.calledWith(
+      expect(onStub).to.have.callCount(2);
+      expect(onStub).to.have.been.calledWith(
         AUTH.EVENT.AUTHENTICATE_SUCCESS,
         sinon.match.func
       );
-      expect(xuiNodeStub.on).to.have.been.calledWith(
+      expect(onStub).to.have.been.calledWith(
         AUTH.EVENT.AUTHENTICATE_ACCESS_DENIED,
         sinon.match.func
       );
 
       // Verify the callback is the correct function by checking its behavior
-      const registeredCallback = xuiNodeStub.on.getCall(0).args[1];
+      const registeredCallback = onStub.getCall(0).args[1];
       expect(registeredCallback).to.be.a('function');
       expect(registeredCallback.length).to.equal(3); // Should accept req, res, next
     });
@@ -126,7 +122,7 @@ describe('auth/index', () => {
     beforeEach(() => {
       delete require.cache[require.resolve('./index')];
       require('./index');
-      accessDeniedCallback = xuiNodeStub.on.getCall(1).args[1];
+      accessDeniedCallback = onStub.getCall(1).args[1];
     });
 
     it('should track citizen access denied details', () => {
@@ -179,7 +175,7 @@ describe('auth/index', () => {
       require('./index');
 
       // Extract the callback function from the xuiNode.on call
-      successCallback = xuiNodeStub.on.getCall(0).args[1];
+      successCallback = onStub.getCall(0).args[1];
     });
 
     it('should set roles cookie and redirect when not refresh', () => {
@@ -225,17 +221,74 @@ describe('auth/index', () => {
       expect(next).to.have.been.calledOnceWithExactly();
     });
 
-    it('should discard stale roles and keep the session retryable when fresh UserInfo cannot be used', async () => {
+    it('should destroy the session and stop the request if UserInfo returns a different subject', async () => {
       userinfo.resolves({ sub: 'another-user', uid: 'user@example.com', roles: ['xui-approver-userdata'] });
       const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
       expect(user.userinfo.sub).to.equal('user-1');
+      const destroy = sinon.stub().callsArg(0);
       const res = createMockResponse();
       const next = createMockNextFunction();
 
-      await successCallback({ isRefresh: true, session: { passport: { user } } }, res, next);
+      await successCallback({ isRefresh: true, path: '/api/organisations', session: { passport: { user }, destroy } }, res, next);
 
       expect(user.userinfo.roles).to.deep.equal([]);
-      expect(user).to.have.property('rolesNeedRefresh', true);
+      expect(destroy).to.have.been.calledOnce;
+      expect(res.clearCookie).to.have.been.calledWith('ao-webapp', { httpOnly: true });
+      expect(res.clearCookie).to.have.been.calledWith('roles', { httpOnly: true });
+      expect(res.status).to.have.been.calledOnceWith(401);
+      expect(res.cookie).not.to.have.been.called;
+      expect(next).not.to.have.been.called;
+    });
+
+    it('should report the session as signed out if the mismatch occurs during an authentication check', async () => {
+      userinfo.resolves({ sub: 'another-user', roles: ['prd-admin'] });
+      const user = await createOidcSessionUser(['prd-admin']);
+      const destroy = sinon.stub().callsArg(0);
+      const res = createMockResponse();
+      const next = createMockNextFunction();
+
+      await successCallback({
+        isRefresh: true,
+        path: AUTH.ROUTE.DEFAULT_AUTH_ROUTE,
+        session: { passport: { user }, destroy }
+      }, res, next);
+
+      expect(destroy).to.have.been.calledOnce;
+      expect(res.send).to.have.been.calledOnceWith(false);
+      expect(next).not.to.have.been.called;
+    });
+
+    it('should redirect a document navigation to login after invalidating the session', async () => {
+      userinfo.resolves({ sub: 'another-user', roles: ['prd-admin'] });
+      const user = await createOidcSessionUser(['prd-admin']);
+      const destroy = sinon.stub().callsArg(0);
+      const res = createMockResponse();
+      const next = createMockNextFunction();
+
+      await successCallback({
+        isRefresh: true,
+        path: '/organisation',
+        headers: { 'sec-fetch-dest': 'document' },
+        session: { passport: { user }, destroy }
+      }, res, next);
+
+      expect(destroy).to.have.been.calledOnce;
+      expect(res.redirect).to.have.been.calledOnceWith(AUTH.ROUTE.LOGIN);
+      expect(next).not.to.have.been.called;
+    });
+
+    it('should keep the session retryable when UserInfo is temporarily unavailable', async () => {
+      userinfo.rejects(new Error('IDAM unavailable'));
+      const user = await createOidcSessionUser(['prd-admin']);
+      const destroy = sinon.stub();
+      const res = createMockResponse();
+      const next = createMockNextFunction();
+
+      await successCallback({ isRefresh: true, session: { passport: { user }, destroy } }, res, next);
+
+      expect(user.userinfo.roles).to.deep.equal([]);
+      expect(user.rolesNeedRefresh).to.be.true;
+      expect(destroy).not.to.have.been.called;
       expect(res.cookie).to.have.been.calledOnceWith('roles', [], { httpOnly: true });
       expect(next).to.have.been.calledOnceWithExactly();
     });

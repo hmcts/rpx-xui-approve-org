@@ -5,7 +5,13 @@ import { client } from '../lib/appInsights';
 import { http } from '../lib/http';
 import * as log4jui from '../lib/log4jui';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
-import { refreshSessionRoles, SessionRoleUser, setRolesCookie } from './session-roles';
+import {
+  invalidateMismatchedSession,
+  OidcSubjectMismatchError,
+  refreshSessionRoles,
+  SessionRoleUser,
+  setRolesCookie
+} from './session-roles';
 
 // once both todo's below are complete, we can remove this file
 const logger = log4jui.getLogger('auth');
@@ -30,9 +36,19 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
 
   user.rolesNeedRefresh = true;
   user.userinfo.roles = [];
-  return refreshSessionRoles(user).catch(() => {
+  const continueRequest = () => {
+    setRolesCookie(res, user.userinfo.roles);
+    next();
+  };
+
+  return refreshSessionRoles(user).then(continueRequest, (error: unknown) => {
+    if (error instanceof OidcSubjectMismatchError) {
+      logger.warn('Invalidating session after an OIDC subject mismatch');
+      return invalidateMismatchedSession(req, res);
+    }
     logger.warn('Could not reload roles after refreshing the session');
-  }).then(() => setRolesCookie(res, user.userinfo.roles)).then(() => next(), next);
+    continueRequest();
+  }).catch(next);
 };
 
 const getUserRoles = (details?: AccessDeniedDetails): string[] => details?.roles || details?.userinfo?.roles || [];

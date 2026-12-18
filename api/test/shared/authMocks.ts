@@ -63,6 +63,8 @@ export function createOidcSessionUser(roles: string[]): Promise<SessionRoleUser>
 }
 
 export const createMockResponse = () => ({
+  clearCookie: sinon.stub().returnsThis(),
+  set: sinon.stub().returnsThis(),
   status: sinon.stub().returnsThis(),
   send: sinon.stub().returnsThis(),
   json: sinon.stub().returnsThis(),

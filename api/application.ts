@@ -9,7 +9,7 @@ import * as healthcheck from '@hmcts/nodejs-healthcheck';
 import { AuthOptions, csp, SECURITY_POLICY, SESSION, xuiNode } from '@hmcts/rpx-xui-node-lib';
 import { attach } from './auth';
 import { environmentCheckText, getConfigValue, getEnvironment, showFeature } from './configuration';
-import { ERROR_NODE_CONFIG_ENV } from './configuration/constants';
+import { ERROR_NODE_CONFIG_ENV, SESSION_COOKIE_NAME } from './configuration/constants';
 import {
   COOKIE_TOKEN, COOKIES_USERID, FEATURE_APP_INSIGHTS_ENABLED,
   FEATURE_HELMET_ENABLED,
@@ -183,7 +183,7 @@ const baseStoreOptions = {
     maxAge: 1800000,
     secure: showFeature(FEATURE_SECURE_COOKIE_ENABLED)
   },
-  name: 'ao-webapp',
+  name: SESSION_COOKIE_NAME,
   resave: false,
   saveUninitialized: false,
   secret: getConfigValue(SESSION_SECRET)

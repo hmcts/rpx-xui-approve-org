@@ -25,6 +25,7 @@ describe('user/index', () => {
 
     mockResponse = {
       send: sinon.stub(),
+      clearCookie: sinon.stub(),
       set: sinon.stub(),
       cookie: sinon.stub(),
       status: sinon.stub().returnsThis()
@@ -170,18 +171,21 @@ describe('user/index', () => {
       expect(mockResponse.cookie).not.to.have.been.called;
     });
 
-    it('should reject roles for a different account on retry', async () => {
+    it('should destroy the session if UserInfo identifies a different account on retry', async () => {
       userinfo.resolves({ sub: 'another-user', roles: ['xui-approver-userdata'] });
       const user = await createOidcSessionUser([]);
       user.rolesNeedRefresh = true;
-      mockRequest.session.passport = { user };
+      const destroy = sinon.stub().callsArg(0);
+      mockRequest.session = { passport: { user }, destroy };
 
       const handler = router.stack[0].route.stack[0].handle;
       await handler(mockRequest, mockResponse);
 
       expect(user.userinfo.roles).to.deep.equal([]);
-      expect(user.rolesNeedRefresh).to.be.true;
-      expect(mockResponse.status).to.have.been.calledOnceWith(503);
+      expect(destroy).to.have.been.calledOnce;
+      expect(mockResponse.clearCookie).to.have.been.calledWith('ao-webapp', { httpOnly: true });
+      expect(mockResponse.clearCookie).to.have.been.calledWith('configured-roles', { httpOnly: true });
+      expect(mockResponse.status).to.have.been.calledOnceWith(401);
       expect(mockResponse.cookie).not.to.have.been.called;
     });
 

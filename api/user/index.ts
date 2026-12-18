@@ -1,5 +1,5 @@
 import * as express from 'express';
-import { refreshSessionRoles, setRolesCookie } from '../auth/session-roles';
+import { invalidateMismatchedSession, OidcSubjectMismatchError, refreshSessionRoles, setRolesCookie } from '../auth/session-roles';
 import { getConfigValue } from '../configuration';
 import { USER_TIMEOUT_IN_SECONDS } from '../configuration/references';
 import * as log4jui from '../lib/log4jui';
@@ -18,7 +18,11 @@ async function handleUserRoute(req, res) {
     }
     try {
       await refreshSessionRoles(user);
-    } catch {
+    } catch (error) {
+      if (error instanceof OidcSubjectMismatchError) {
+        logger.warn('Invalidating session after an OIDC subject mismatch on retry');
+        return invalidateMismatchedSession(req, res);
+      }
       logger.warn('Could not reload roles for the user-details request');
       return res.status(503).send('Could not load user roles');
     }
