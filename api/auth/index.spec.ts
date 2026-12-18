@@ -208,7 +208,7 @@ describe('auth/index', () => {
       const result = successCallback(mockRequest, mockResponse, mockNext);
 
       expect(mockResponse.cookie).to.have.been.calledOnce;
-      expect(mockResponse.cookie).to.have.been.calledWith('roles', ['admin', 'user']);
+      expect(mockResponse.cookie).to.have.been.calledWith('roles', ['admin', 'user'], { httpOnly: true });
 
       expect(mockResponse.redirect).to.have.been.calledOnce;
       expect(mockResponse.redirect).to.have.been.calledWith('/');
@@ -235,7 +235,7 @@ describe('auth/index', () => {
       const result = successCallback(mockRequest, mockResponse, mockNext);
 
       expect(mockResponse.cookie).to.have.been.calledOnce;
-      expect(mockResponse.cookie).to.have.been.calledWith('roles', ['admin', 'user']);
+      expect(mockResponse.cookie).to.have.been.calledWith('roles', ['admin', 'user'], { httpOnly: true });
 
       // Verify no redirect when isRefresh is true
       expect(mockResponse.redirect).not.to.have.been.called;
@@ -263,7 +263,7 @@ describe('auth/index', () => {
       expect(() => successCallback(mockRequest, mockResponse, mockNext)).not.to.throw();
 
       expect(mockResponse.cookie).to.have.been.calledOnce;
-      expect(mockResponse.cookie).to.have.been.calledWith('roles', undefined);
+      expect(mockResponse.cookie).to.have.been.calledWith('roles', undefined, { httpOnly: true });
 
       expect(mockResponse.redirect).to.have.been.calledOnce;
       expect(mockResponse.redirect).to.have.been.calledWith('/');
@@ -293,7 +293,7 @@ describe('auth/index', () => {
         const mockNext = createMockNextFunction();
 
         expect(() => successCallback(mockRequest, mockResponse, mockNext)).not.to.throw();
-        expect(mockResponse.cookie).to.have.been.calledWith('roles', roles);
+        expect(mockResponse.cookie).to.have.been.calledWith('roles', roles, { httpOnly: true });
       });
     });
   });

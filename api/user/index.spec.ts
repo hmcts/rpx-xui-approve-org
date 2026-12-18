@@ -97,6 +97,18 @@ describe('user/index', () => {
       expect(sentData.roles).to.deep.equal(['prd-admin']);
     });
 
+    it('should return authenticated roles when legacy session user details are also present', () => {
+      mockRequest.session.user.roles = ['legacy-role'];
+      mockRequest.session.passport = { user: { userinfo: { roles: ['prd-admin'] } } };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      handler(mockRequest, mockResponse);
+
+      const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
+      expect(sentData.email).to.equal('test@example.com');
+      expect(sentData.roles).to.deep.equal(['prd-admin']);
+    });
+
     it('should handle JSON stringify error', () => {
       // Create a circular reference to cause JSON.stringify to fail
       mockRequest.session.user.circular = mockRequest.session.user;

@@ -1,48 +1,40 @@
 import { TestBed } from '@angular/core/testing';
+import { RoleService } from '@hmcts/rpx-xui-common-lib';
 import { StoreModule } from '@ngrx/store';
-import { CookieModule, CookieService } from 'ngx-cookie';
-import { environment } from 'src/environments/environment';
+import { firstValueFrom } from 'rxjs';
 import { UserApprovalGuard } from './users-approval.guard';
 
-const config = {
-  cookies: {
-    roles: 'xui-approver-userdata'
-  }
-};
-
 describe('UserApprovalGuard', () => {
-  let cookieService: CookieService;
+  let roleService: RoleService;
   let userApprovalGuard: UserApprovalGuard;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      imports: [
-        StoreModule.forRoot({}),
-        CookieModule.forRoot()
-      ],
-      providers: [
-        { provide: environment, useValue: config }
-      ]
+      imports: [StoreModule.forRoot({})]
     });
 
-    cookieService = TestBed.inject(CookieService);
+    roleService = TestBed.inject(RoleService);
     userApprovalGuard = TestBed.inject(UserApprovalGuard);
   });
 
-  it('isUserApprovalRole should be true when it has xui-approver-userdata role', () => {
-    spyOn(cookieService, 'get').and.returnValue('xui-approver-userdata');
-    expect(userApprovalGuard.isUserApprovalRole()).toBeTruthy();
+  it('should wait for the session roles and allow the approval role', async () => {
+    const canActivate = firstValueFrom(userApprovalGuard.canActivate());
+    roleService.roles = ['xui-approver-userdata'];
+
+    expect(await canActivate).toBeTrue();
   });
 
-  it('isUserApprovalRole should be false when it doesnt have xui-approver-userdata role', () => {
-    spyOn(cookieService, 'get').and.returnValue('any-role');
-    expect(userApprovalGuard.isUserApprovalRole()).toBeFalsy();
+  it('should require the exact approval role', async () => {
+    roleService.roles = ['xui-approver-userdata-extra'];
+
+    expect(await firstValueFrom(userApprovalGuard.isUserApprovalRole())).toBeFalse();
   });
 
-  it('canActivate should be false when it doesnt have xui-approver-userdata role', () => {
-    spyOn(cookieService, 'get').and.returnValue('any-role');
+  it('should redirect to pending organisations when the approval role is absent', async () => {
+    roleService.roles = [];
     spyOn(userApprovalGuard, 'redirectToPendingOrgs').and.callThrough();
-    expect(userApprovalGuard.canActivate()).toBeFalsy();
+
+    expect(await firstValueFrom(userApprovalGuard.canActivate())).toBeFalse();
     expect(userApprovalGuard.redirectToPendingOrgs).toHaveBeenCalled();
   });
 });

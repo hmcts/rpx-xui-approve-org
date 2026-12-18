@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { RoleService } from '@hmcts/rpx-xui-common-lib';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { of } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
@@ -16,12 +17,14 @@ export class AppEffects {
         private readonly actions$: Actions,
         private readonly logOutService: LogOutKeepAliveService,
         private readonly userService: UserService,
-        private readonly sessionStorageService: SessionStorageService
+        private readonly sessionStorageService: SessionStorageService,
+        private readonly roleService: RoleService
   ) {}
 
   public logout$ = createEffect(() => this.actions$.pipe(
     ofType(appActions.LOGOUT),
     map(() => {
+      this.roleService.roles = [];
       window.location.href = '/auth/logout';
     })
   ), { dispatch: false });
@@ -37,7 +40,10 @@ export class AppEffects {
 
   public signedOutSuccess$ = createEffect(() => this.actions$.pipe(
     ofType(appActions.SIGNED_OUT_SUCCESS),
-    map(() => new appActions.Go({ path: ['/signed-out'] }))
+    map(() => {
+      this.roleService.roles = [];
+      return new appActions.Go({ path: ['/signed-out'] });
+    })
   ));
 
   public keepAlive$ = createEffect(() => this.actions$.pipe(
@@ -53,11 +59,16 @@ export class AppEffects {
       return this.userService.getUserDetails()
         .pipe(
           map((userDetails: UserInterface) => {
+            this.roleService.roles = Array.isArray(userDetails.roles)
+              ? userDetails.roles.filter((role) => typeof role === 'string') : [];
             // EXUI-5080 - Store user details in session storage for log use
             this.sessionStorageService.setItem('userDetails', JSON.stringify(userDetails));
             return new appActions.GetUserDetailsSuccess(userDetails);
           }),
-          catchError((error: HttpErrorResponse) => of(new appActions.GetUserDetailsFailure(error)))
+          catchError((error: HttpErrorResponse) => {
+            this.roleService.roles = [];
+            return of(new appActions.GetUserDetailsFailure(error));
+          })
         );
     })
   ));

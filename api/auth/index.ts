@@ -24,7 +24,7 @@ interface AccessDeniedDetails {
 const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction) => {
   const { roles } = req.session.passport.user.userinfo;
 
-  res.cookie(getConfigValue(COOKIE_ROLES), roles);
+  res.cookie(getConfigValue(COOKIE_ROLES), roles, { httpOnly: true });
 
   if (!req.isRefresh) {
     return res.redirect('/');

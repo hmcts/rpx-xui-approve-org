@@ -1,6 +1,7 @@
 import { HttpErrorResponse, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { RoleService } from '@hmcts/rpx-xui-common-lib';
 import { provideMockActions } from '@ngrx/effects/testing';
 import { StoreModule } from '@ngrx/store';
 import { cold, hot } from 'jasmine-marbles';
@@ -14,6 +15,7 @@ import * as fromAppEffects from './app.effects';
 describe('App Effects', () => {
   let actions$;
   let effects: fromAppEffects.AppEffects;
+  let setRoles: jasmine.Spy;
   const mockKeepAliveService = jasmine.createSpyObj('mockKeepAliveService', ['heartBeat', 'logOut']);
   const mockUserService = jasmine.createSpyObj('mockUserService', ['getUserDetails']);
   const mockSessionStorageService = jasmine.createSpyObj('mockSessionStorageService', ['setItem']);
@@ -33,6 +35,7 @@ describe('App Effects', () => {
       ]
     });
     effects = TestBed.inject(fromAppEffects.AppEffects);
+    setRoles = spyOnProperty(TestBed.inject(RoleService), 'roles', 'set');
   });
 
   describe('addGlobalErrorEffect$', () => {
@@ -77,6 +80,7 @@ describe('App Effects', () => {
       actions$ = hot('-a', { a: action });
       const expected = cold('-b', { b: completion });
       expect(effects.signedOutSuccess$).toBeObservable(expected);
+      expect(setRoles).toHaveBeenCalledOnceWith([]);
     });
   });
 
@@ -113,15 +117,17 @@ describe('App Effects', () => {
       const expected = cold('-b', { b: completion });
       expect(effects.getUser$).toBeObservable(expected);
       expect(mockSessionStorageService.setItem).toHaveBeenCalledOnceWith('userDetails', JSON.stringify(payload));
+      expect(setRoles).toHaveBeenCalledOnceWith(payload.roles);
     });
 
     it('should give error', () => {
-      mockUserService.getUserDetails.and.returnValue(throwError(new HttpErrorResponse({})));
+      mockUserService.getUserDetails.and.returnValue(throwError(() => new HttpErrorResponse({})));
       const action = new GetUserDetails();
       const completion = new GetUserDetailsFailure(new HttpErrorResponse({}));
       actions$ = hot('-a', { a: action });
       const expected = cold('-b', { b: completion });
       expect(effects.getUser$).toBeObservable(expected);
+      expect(setRoles).toHaveBeenCalledOnceWith([]);
     });
   });
 });

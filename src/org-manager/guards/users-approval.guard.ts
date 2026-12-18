@@ -1,9 +1,10 @@
 import { Injectable } from '@angular/core';
 
 import { Store } from '@ngrx/store';
-import { CookieService } from 'ngx-cookie';
+import { RoleService } from '@hmcts/rpx-xui-common-lib';
+import { Observable } from 'rxjs';
+import { map, take, tap } from 'rxjs/operators';
 import { AppConstants } from 'src/app/app.constants';
-import { environment } from 'src/environments/environment';
 import * as fromRoot from '../../app/store';
 import * as fromStore from '../store';
 
@@ -12,24 +13,25 @@ import * as fromStore from '../store';
 })
 export class UserApprovalGuard {
   constructor(
-        private readonly cookieService: CookieService,
+        private readonly roleService: RoleService,
         private readonly store: Store<fromStore.OrganisationRootState>
   ) {}
 
-  public canActivate() {
-    const isUserApproval = this.isUserApprovalRole();
-    if (!isUserApproval) {
-      this.redirectToPendingOrgs();
-    }
-    return isUserApproval;
+  public canActivate(): Observable<boolean> {
+    return this.isUserApprovalRole().pipe(
+      tap((isUserApproval) => {
+        if (!isUserApproval) {
+          this.redirectToPendingOrgs();
+        }
+      })
+    );
   }
 
-  public isUserApprovalRole(): boolean {
-    const userRoles = this.cookieService.get(environment.cookies.roles);
-    if (userRoles && userRoles.indexOf(AppConstants.XUI_APPROVAL_ROLE) !== -1) {
-      return true;
-    }
-    return false;
+  public isUserApprovalRole(): Observable<boolean> {
+    return this.roleService.roles$.pipe(
+      take(1),
+      map((roles) => roles.includes(AppConstants.XUI_APPROVAL_ROLE))
+    );
   }
 
   public redirectToPendingOrgs() {

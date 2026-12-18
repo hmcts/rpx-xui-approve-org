@@ -147,7 +147,7 @@ describe('OrganisationDetailsComponent', () => {
     mockedUserApprovalGuard = TestBed.inject(UserApprovalGuard);
     mockedPBARouter = TestBed.inject(Router);
     featureToggleServiceMock = TestBed.inject(FeatureToggleService);
-    spyOn(mockedUserApprovalGuard, 'isUserApprovalRole').and.returnValue(true);
+    spyOn(mockedUserApprovalGuard, 'isUserApprovalRole').and.returnValue(of(true));
     spyOn(mockedOrganisationService, 'getSingleOrganisation').and.returnValue(of(MOCKED_ORGANISATION));
     spyOn(mockedOrganisationService, 'getOrganisationUsers').and.returnValue(of(MOCKED_USERS));
     spyOn(mockedOrganisationService, 'getOrganisationDeletableStatus').and.returnValue(of('true'));

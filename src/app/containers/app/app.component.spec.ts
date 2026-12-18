@@ -4,10 +4,8 @@ import { RoutesRecognized } from '@angular/router';
 import {
   FeatureToggleService,
   GoogleAnalyticsService,
-  ManageSessionServices,
-  RoleService
+  ManageSessionServices
 } from '@hmcts/rpx-xui-common-lib';
-import { CookieService } from 'ngx-cookie';
 import { of, Subject } from 'rxjs';
 import { EnvironmentConfig } from '../../../models/environmentConfig.model';
 import { EnvironmentService } from '../../services/environment.service';
@@ -21,8 +19,6 @@ describe('AppComponent', () => {
   let idleService: jasmine.SpyObj<ManageSessionServices>;
   let environmentService: jasmine.SpyObj<EnvironmentService>;
   let featureService: jasmine.SpyObj<FeatureToggleService>;
-  let roleService: RoleService;
-  let cookieService: jasmine.SpyObj<CookieService>;
   let routerEvents$: Subject<any>;
   let titleService: jasmine.SpyObj<Title>;
 
@@ -50,9 +46,6 @@ describe('AppComponent', () => {
     environmentService = jasmine.createSpyObj('environmentService', ['getEnv$']);
     environmentService.getEnv$.and.returnValue(of({ oidcEnabled: false } as EnvironmentConfig));
     featureService = jasmine.createSpyObj('featureService', ['initialize']);
-    roleService = { roles: [] } as RoleService;
-    cookieService = jasmine.createSpyObj('cookieService', ['get']);
-    cookieService.get.and.returnValue(undefined);
     routerEvents$ = new Subject<any>();
     titleService = jasmine.createSpyObj('titleService', ['setTitle']);
 
@@ -63,8 +56,6 @@ describe('AppComponent', () => {
       environmentConfig,
       environmentService,
       featureService,
-      roleService,
-      cookieService,
       { events: routerEvents$.asObservable() } as any,
       titleService
     );
@@ -88,12 +79,10 @@ describe('AppComponent', () => {
         of(60)
       );
       environmentService.getEnv$.and.returnValue(of({ oidcEnabled: true } as EnvironmentConfig));
-      cookieService.get.and.returnValue('j%3A%5B%22prd-admin%22%2C%22xui-approver-userdata%22%5D');
 
       component.ngOnInit();
 
       expect(store.dispatch).toHaveBeenCalledWith(new fromRoot.GetUserDetails());
-      expect(roleService.roles).toEqual(['prd-admin', 'xui-approver-userdata']);
       expect(featureService.initialize).toHaveBeenCalledWith({ anonymous: true }, 'launch-darkly-client-id');
       expect(googleAnalyticsService.init).toHaveBeenCalled();
       expect(component.modalData$).toBeTruthy();
@@ -111,14 +100,13 @@ describe('AppComponent', () => {
       }));
     });
 
-    it('should skip user details and role setup when oidc and roles are not available', () => {
+    it('should load user details when OIDC is disabled', () => {
       store.pipe.and.returnValues(of({}), of('/organisation'), of(300000), of(60));
       environmentService.getEnv$.and.returnValue(of({ oidcEnabled: false } as EnvironmentConfig));
 
       component.ngOnInit();
 
-      expect(store.dispatch).not.toHaveBeenCalledWith(new fromRoot.GetUserDetails());
-      expect(roleService.roles).toEqual([]);
+      expect(store.dispatch).toHaveBeenCalledWith(new fromRoot.GetUserDetails());
     });
   });
 

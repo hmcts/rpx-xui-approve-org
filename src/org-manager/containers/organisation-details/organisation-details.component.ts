@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
 import { Store, select } from '@ngrx/store';
-import { Observable, Subscription, of } from 'rxjs';
+import { combineLatest, Observable, Subscription, of } from 'rxjs';
 import { map, take } from 'rxjs/operators';
 import { AppConstants } from '../../../app/app.constants';
 import { AppUtils } from '../../../app/utils/app-utils';
@@ -38,6 +38,7 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   public pageTotalSize: number;
   public newRegisterOrg = false;
   public organisationTypes: LovRefDataModel[];
+  private initialiseOrganisationSubscription: Subscription;
   private getShowOrgDetailsSubscription: Subscription;
   private readonly getAllLoadedSubscription: Subscription;
   private readonly getOrganisationDeletableSubscription: Subscription;
@@ -60,11 +61,14 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   }
 
   public ngOnInit(): void {
-    this.isXuiApproverUserdata = this.userApprovalGuard.isUserApprovalRole();
-    if (this.isXuiApproverUserdata) {
-      this.getShowOrgDetailsSubscription = this.store.pipe(select(fromStore.getShowOrgDetailsUserTabSelector)).subscribe((value) => this.showUsers = value);
-    }
-    this.featureToggleService.getValue(AppConstants.FEATURE_NAMES.newRegisterOrg, false).subscribe((newRegisterOrgFeature) => {
+    this.initialiseOrganisationSubscription = combineLatest([
+      this.userApprovalGuard.isUserApprovalRole(),
+      this.featureToggleService.getValue(AppConstants.FEATURE_NAMES.newRegisterOrg, false)
+    ]).subscribe(([isUserApproval, newRegisterOrgFeature]) => {
+      this.isXuiApproverUserdata = isUserApproval;
+      if (isUserApproval && !this.getShowOrgDetailsSubscription) {
+        this.getShowOrgDetailsSubscription = this.store.pipe(select(fromStore.getShowOrgDetailsUserTabSelector)).subscribe((value) => this.showUsers = value);
+      }
       this.newRegisterOrg = newRegisterOrgFeature;
       this.organisationService.getSingleOrganisation({ id: this.orgId, version: newRegisterOrgFeature ? 'v2' : 'v1' })
         .pipe(take(1), map((apiOrg) => AppUtils.mapOrganisation(apiOrg)))
@@ -190,6 +194,7 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   }
 
   public ngOnDestroy() {
+    this.initialiseOrganisationSubscription?.unsubscribe();
     if (this.getAllLoadedSubscription) {
       this.getAllLoadedSubscription.unsubscribe();
     }
