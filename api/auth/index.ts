@@ -5,6 +5,7 @@ import { client } from '../lib/appInsights';
 import { http } from '../lib/http';
 import * as log4jui from '../lib/log4jui';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
+import { isLogoutRequest, logoutLocally } from './logout';
 import {
   invalidateUnverifiedSession,
   OidcSignInRequiredError,
@@ -42,11 +43,14 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
   };
 
   return refreshSessionRoles(user).then(continueRequest, (error: unknown) => {
-    if (error instanceof OidcSignInRequiredError) {
-      logger.warn(error.message);
+    const signInRequired = error instanceof OidcSignInRequiredError;
+    logger.warn(signInRequired ? error.message : 'Could not reload roles after refreshing the session');
+    if (isLogoutRequest(req)) {
+      return logoutLocally(req, res);
+    }
+    if (signInRequired) {
       return invalidateUnverifiedSession(req, res);
     }
-    logger.warn('Could not reload roles after refreshing the session');
     // Protected routes check the pending flag before attaching a downstream client.
     continueRequest();
   }).catch(next);

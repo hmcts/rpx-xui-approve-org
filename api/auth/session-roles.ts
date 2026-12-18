@@ -17,14 +17,18 @@ export class OidcSignInRequiredError extends Error {
   }
 }
 
-export async function invalidateUnverifiedSession(req: Request, res: Response): Promise<void> {
+export function clearLocalSession(req: Request, res: Response): Promise<void> {
   res.set('Cache-Control', 'private, no-store');
   res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true });
   res.clearCookie(getConfigValue(COOKIE_ROLES), { httpOnly: true });
 
-  await new Promise<void>((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     req.session.destroy((error) => error ? reject(error) : resolve());
   });
+}
+
+export async function invalidateUnverifiedSession(req: Request, res: Response): Promise<void> {
+  await clearLocalSession(req, res);
 
   if (req.path === AUTH.ROUTE.DEFAULT_AUTH_ROUTE || req.path === AUTH.ROUTE.KEEPALIVE_ROUTE) {
     res.send(false);

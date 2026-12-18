@@ -1,13 +1,15 @@
-import { AUTH, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
+import { AUTH, http as sdkHttp, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
 import * as express from 'express';
 import * as session from 'express-session';
 import { once } from 'node:events';
+import { Server } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { Passport } from 'passport';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
 import { attach } from './index';
+import { guardPendingLogout } from './logout';
 import * as appInsights from '../lib/appInsights';
 import * as log4jui from '../lib/log4jui';
 import routes from '../routes';
@@ -339,46 +341,86 @@ describe('auth/index', () => {
       expect(next).not.to.have.been.called;
     });
 
-    it('should keep the replacement bearer from protected handlers until UserInfo verifies it', async () => {
-      userinfo.onFirstCall().rejects(new Error('IDAM unavailable'));
-      userinfo.onSecondCall().rejects(new Error('IDAM unavailable'));
-      userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
-      const refresh = sinon.stub().resolves({ access_token: 'refreshed-token' });
-      const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
-      user.tokenset.accessToken = 'expired-token';
-      mockAxiosInstance.get.resolves({ data: { organisations: [] } });
+    describe('OIDC refresh routes', () => {
+      let server: Server;
+      let baseUrl: string;
+      let options: RequestInit;
+      let refresh: sinon.SinonStub;
+      let revokeToken: sinon.SinonStub;
 
-      const OidcStrategy = oidc.constructor as new () => typeof oidc;
-      const strategy = new OidcStrategy();
-      strategy.on(AUTH.EVENT.AUTHENTICATE_SUCCESS, successCallback);
-      sinon.stub(strategy, 'getClient').returns({ refresh } as unknown as ReturnType<typeof oidc.getClient>);
-      sinon.stub(strategy, 'isTokenExpired').callsFake((token) => token === 'expired-token');
-
-      const app = express();
-      const passport = new Passport();
-      passport.serializeUser((profile, done) => done(null, profile));
-      passport.deserializeUser((profile: Express.User, done) => done(null, profile));
-      app.use(session({ secret: 'refresh-verification-fixture', resave: false, saveUninitialized: false }));
-      app.use(passport.initialize(), passport.session());
-      app.post('/fixture/session', (req, res, next) => {
-        req.logIn(user, (error) => {
-          if (error) {
-            return next(error);
-          }
-          res.sendStatus(204);
+      beforeEach(async () => {
+        refresh = sinon.stub().resolves({
+          access_token: 'refreshed-token',
+          refresh_token: 'refreshed-refresh-token',
+          id_token: 'refreshed-id-token'
         });
-      });
-      app.use(strategy.keepAliveHandler, strategy.setHeaders);
-      app.use('/api', routes);
-      const server = app.listen(0, '127.0.0.1');
+        revokeToken = sinon.stub(sdkHttp, 'delete').resolves({ status: 200 });
+        const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
+        Object.assign(user.tokenset, { accessToken: 'expired-token', refreshToken: 'previous-refresh-token' });
+        mockAxiosInstance.get.resolves({ data: { organisations: [] } });
 
-      try {
+        const OidcStrategy = oidc.constructor as new () => typeof oidc;
+        const strategy = new OidcStrategy();
+        strategy.keepAliveHandler = guardPendingLogout(strategy.keepAliveHandler);
+        strategy.on(AUTH.EVENT.AUTHENTICATE_SUCCESS, successCallback);
+        sinon.stub(strategy, 'getClient').returns({ refresh } as unknown as ReturnType<typeof oidc.getClient>);
+        sinon.stub(strategy, 'isTokenExpired').callsFake((token) => token === 'expired-token');
+        sinon.stub(strategy, 'initialiseStrategy').resolves();
+
+        const app = express();
+        const passport = new Passport();
+        passport.serializeUser((profile, done) => done(null, profile));
+        passport.deserializeUser((profile: Express.User, done) => done(null, profile));
+        app.use(session({ name: 'ao-webapp', secret: 'refresh-verification-fixture', resave: false, saveUninitialized: false }));
+        app.use(passport.initialize(), passport.session());
+        app.post('/fixture/session', (req, res, next) => {
+          req.logIn(user, (error) => {
+            if (error) {
+              return next(error);
+            }
+            res.sendStatus(204);
+          });
+        });
+
+        // Use the SDK's routes with an isolated Passport instance and a stubbed IDAM client.
+        sinon.stub(strategy, 'serializeUser');
+        sinon.stub(strategy, 'deserializeUser');
+        sinon.stub(strategy, 'initializePassport');
+        sinon.stub(strategy, 'initializeSession');
+        app.use(strategy.configure({
+          authorizationURL: 'https://idam.example.test/authorize',
+          tokenURL: 'https://idam.example.test/token',
+          clientID: 'ao-fixture',
+          clientSecret: 'fixture-secret',
+          callbackURL: 'https://ao.example.test/oauth2/callback',
+          scope: 'openid profile roles',
+          discoveryEndpoint: 'https://idam.example.test/.well-known/openid-configuration',
+          issuerURL: 'https://idam.example.test',
+          responseTypes: ['code'],
+          tokenEndpointAuthMethod: 'client_secret_post',
+          logoutURL: 'https://idam.example.test',
+          ssoLogoutURL: 'https://idam.example.test/endSession',
+          useRoutes: true,
+          useCSRF: false
+        }));
+        app.use('/api', routes);
+        server = app.listen(0, '127.0.0.1');
         await once(server, 'listening');
-        const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         const login = await fetch(`${baseUrl}/fixture/session`, { method: 'POST' });
         expect(login.status).to.equal(204);
         const cookie = login.headers.get('set-cookie').split(';', 1)[0];
-        const options = { headers: { cookie } };
+        options = { headers: { cookie }, redirect: 'manual' };
+      });
+
+      afterEach(async () => {
+        await server?.[Symbol.asyncDispose]();
+      });
+
+      it('should keep the replacement bearer from protected handlers until UserInfo verifies it', async () => {
+        userinfo.onFirstCall().rejects(new Error('IDAM unavailable'));
+        userinfo.onSecondCall().rejects(new Error('IDAM unavailable'));
+        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
 
         const refreshResponse = await fetch(`${baseUrl}/api/organisations`, options);
         expect(refreshResponse.status).to.equal(503);
@@ -405,9 +447,72 @@ describe('auth/index', () => {
           'user-roles': 'prd-admin'
         });
         expect(mockAxiosInstance.get).to.have.been.calledOnce;
-      } finally {
-        await server[Symbol.asyncDispose]();
+      });
+
+      async function expectLocalLogout(query: string, redirect: boolean): Promise<void> {
+        const response = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}${query}`, options);
+
+        if (redirect) {
+          expect(response.status).to.equal(302);
+          expect(response.headers.get('location')).to.equal('/signed-out');
+        } else {
+          expect(response.status).to.equal(200);
+          expect(await response.json()).to.deep.equal({ message: 'You have been logged out!' });
+        }
+        expect(response.headers.getSetCookie()).to.have.length(2);
+        expect(response.headers.get('set-cookie')).to.include('ao-webapp=;');
+        expect(response.headers.get('set-cookie')).to.include('roles=;');
+        expect(revokeToken).not.to.have.been.called;
+        const authResponse = await fetch(`${baseUrl}${AUTH.ROUTE.DEFAULT_AUTH_ROUTE}`, options);
+        expect(await authResponse.json()).to.equal(false);
       }
+
+      const logoutModes = [
+        { name: 'JSON', query: '?noredirect=true', redirect: false },
+        { name: 'redirect', query: '', redirect: true }
+      ];
+      for (const mode of logoutModes) {
+        it(`should complete ${mode.name} logout if UserInfo fails during refresh`, async () => {
+          userinfo.rejects(new Error('IDAM unavailable'));
+
+          await expectLocalLogout(mode.query, mode.redirect);
+
+          expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
+        });
+
+        it(`should complete ${mode.name} logout when a previous request left verification pending`, async () => {
+          userinfo.rejects(new Error('IDAM unavailable'));
+          const failure = await fetch(`${baseUrl}/api/organisations`, options);
+          expect(failure.status).to.equal(503);
+
+          await expectLocalLogout(mode.query, mode.redirect);
+
+          expect(userinfo).to.have.been.calledOnce;
+          expect(refresh).to.have.been.calledOnce;
+        });
+
+        it(`should complete ${mode.name} logout if UserInfo returns a different subject`, async () => {
+          userinfo.resolves({ sub: 'another-user', roles: ['prd-admin'] });
+
+          await expectLocalLogout(mode.query, mode.redirect);
+
+          expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
+        });
+      }
+
+      it('should revoke the refreshed tokens and use SSO logout after verifying the subject', async () => {
+        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+
+        const response = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}`, options);
+
+        expect(response.status).to.equal(302);
+        const redirect = new URL(response.headers.get('location'));
+        expect(`${redirect.origin}${redirect.pathname}`).to.equal('https://idam.example.test/endSession');
+        expect(redirect.searchParams.get('id_token_hint')).to.equal('refreshed-id-token');
+        expect(revokeToken).to.have.been.calledTwice;
+        expect(revokeToken.firstCall.args[0]).to.equal('https://idam.example.test/session/refreshed-token');
+        expect(revokeToken.secondCall.args[0]).to.equal('https://idam.example.test/session/refreshed-refresh-token');
+      });
     });
 
     it('should handle missing roles gracefully', () => {
