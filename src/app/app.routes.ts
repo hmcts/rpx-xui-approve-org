@@ -9,7 +9,7 @@ import {
 } from './components';
 
 import { Routes } from '@angular/router';
-import { AuthGuard } from 'src/services/auth/auth.guard';
+import { AuthGuard } from '../services/auth/auth.guard';
 import { SessionRoleGuard } from '../services/auth/session-role.guard';
 import { NotAuthorisedComponent } from './components/not-authorised/not-authorised.component';
 import { ServiceDownComponent } from './components/service-down/service-down.component';
