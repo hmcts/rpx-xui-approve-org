@@ -2,6 +2,7 @@ import { oidc } from '@hmcts/rpx-xui-node-lib';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
+import { createOidcSessionUser } from '../test/shared/authMocks';
 import { createMockLogger } from '../test/shared/loggerMocks';
 
 describe('user/index', () => {
@@ -130,11 +131,8 @@ describe('user/index', () => {
 
     it('should retry UserInfo on the next request after an unsuccessful refresh', async () => {
       userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
-      const user = {
-        rolesNeedRefresh: true,
-        tokenset: { accessToken: 'refreshed-token' },
-        userinfo: { sub: 'user-1', roles: [] }
-      };
+      const user = await createOidcSessionUser([]);
+      user.rolesNeedRefresh = true;
       mockRequest.session.passport = { user };
 
       const handler = router.stack[0].route.stack[0].handle;
@@ -159,16 +157,29 @@ describe('user/index', () => {
 
     it('should keep roles invalidated when UserInfo is still unavailable', async () => {
       userinfo.rejects(new Error('IDAM unavailable'));
-      const user = {
-        rolesNeedRefresh: true,
-        tokenset: { accessToken: 'refreshed-token' },
-        userinfo: { roles: [] }
-      };
+      const user = await createOidcSessionUser([]);
+      user.rolesNeedRefresh = true;
       mockRequest.session.passport = { user };
 
       const handler = router.stack[0].route.stack[0].handle;
       await handler(mockRequest, mockResponse);
 
+      expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
+      expect(user.rolesNeedRefresh).to.be.true;
+      expect(mockResponse.status).to.have.been.calledOnceWith(503);
+      expect(mockResponse.cookie).not.to.have.been.called;
+    });
+
+    it('should reject roles for a different account on retry', async () => {
+      userinfo.resolves({ sub: 'another-user', roles: ['xui-approver-userdata'] });
+      const user = await createOidcSessionUser([]);
+      user.rolesNeedRefresh = true;
+      mockRequest.session.passport = { user };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      await handler(mockRequest, mockResponse);
+
+      expect(user.userinfo.roles).to.deep.equal([]);
       expect(user.rolesNeedRefresh).to.be.true;
       expect(mockResponse.status).to.have.been.calledOnceWith(503);
       expect(mockResponse.cookie).not.to.have.been.called;

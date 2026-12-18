@@ -1,11 +1,11 @@
-import { oidc } from '@hmcts/rpx-xui-node-lib';
+import { AUTH, oidc } from '@hmcts/rpx-xui-node-lib';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
 import { attach } from './index';
 import * as appInsights from '../lib/appInsights';
 import * as log4jui from '../lib/log4jui';
-import { createMockEnhancedRequest, createMockResponse, createMockNextFunction } from '../test/shared/authMocks';
+import { createMockEnhancedRequest, createMockResponse, createMockNextFunction, createOidcSessionUser } from '../test/shared/authMocks';
 import { createMockAxiosInstance } from '../test/shared/httpMocks';
 import { createConfigMock } from '../test/shared/configMocks';
 
@@ -14,7 +14,6 @@ describe('auth/index', () => {
   let httpStub: any;
   let mockAxiosInstance: any;
   let xuiNodeStub: any;
-  let authStub: any;
   let appInsightsClientStub: any;
   let loggerStub: any;
   let userinfo: sinon.SinonStub;
@@ -26,13 +25,6 @@ describe('auth/index', () => {
 
     mockAxiosInstance = createMockAxiosInstance();
     httpStub = sinon.stub().returns(mockAxiosInstance);
-
-    authStub = {
-      EVENT: {
-        AUTHENTICATE_SUCCESS: 'auth.authenticate.success',
-        AUTHENTICATE_ACCESS_DENIED: 'auth.authenticate.access_denied'
-      }
-    };
 
     xuiNodeStub = {
       on: sinon.stub()
@@ -56,12 +48,6 @@ describe('auth/index', () => {
     sinon.stub(log4jui, 'getLogger').returns(loggerStub);
     const rpxXuiNodeLib = require('@hmcts/rpx-xui-node-lib');
     sinon.stub(rpxXuiNodeLib, 'xuiNode').value(xuiNodeStub);
-
-    if (!rpxXuiNodeLib.AUTH) {
-      rpxXuiNodeLib.AUTH = authStub;
-    } else {
-      Object.assign(rpxXuiNodeLib.AUTH, authStub);
-    }
   });
 
   afterEach(() => {
@@ -119,11 +105,11 @@ describe('auth/index', () => {
 
       expect(xuiNodeStub.on).to.have.callCount(2);
       expect(xuiNodeStub.on).to.have.been.calledWith(
-        'auth.authenticate.success',
+        AUTH.EVENT.AUTHENTICATE_SUCCESS,
         sinon.match.func
       );
       expect(xuiNodeStub.on).to.have.been.calledWith(
-        'auth.authenticate.access_denied',
+        AUTH.EVENT.AUTHENTICATE_ACCESS_DENIED,
         sinon.match.func
       );
 
@@ -225,10 +211,7 @@ describe('auth/index', () => {
 
     it('should fetch current OIDC roles and update the cookie before continuing a refresh request', async () => {
       userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
-      const user = {
-        tokenset: { accessToken: 'refreshed-token' },
-        userinfo: { sub: 'user-1', roles: ['prd-admin', 'xui-approver-userdata'] }
-      };
+      const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
       const res = createMockResponse();
       const next = createMockNextFunction();
 
@@ -243,11 +226,9 @@ describe('auth/index', () => {
     });
 
     it('should discard stale roles and keep the session retryable when fresh UserInfo cannot be used', async () => {
-      userinfo.resolves({ sub: 'another-user', roles: ['xui-approver-userdata'] });
-      const user = {
-        tokenset: { accessToken: 'refreshed-token' },
-        userinfo: { sub: 'user-1', roles: ['prd-admin', 'xui-approver-userdata'] }
-      };
+      userinfo.resolves({ sub: 'another-user', uid: 'user@example.com', roles: ['xui-approver-userdata'] });
+      const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
+      expect(user.userinfo.sub).to.equal('user-1');
       const res = createMockResponse();
       const next = createMockNextFunction();
 
@@ -255,6 +236,21 @@ describe('auth/index', () => {
 
       expect(user.userinfo.roles).to.deep.equal([]);
       expect(user).to.have.property('rolesNeedRefresh', true);
+      expect(res.cookie).to.have.been.calledOnceWith('roles', [], { httpOnly: true });
+      expect(next).to.have.been.calledOnceWithExactly();
+    });
+
+    it('should reject refreshed roles if the Passport session has no subject', async () => {
+      const user = await createOidcSessionUser(['prd-admin']);
+      delete user.userinfo.sub;
+      const res = createMockResponse();
+      const next = createMockNextFunction();
+
+      await successCallback({ isRefresh: true, session: { passport: { user } } }, res, next);
+
+      expect(userinfo).not.to.have.been.called;
+      expect(user.userinfo.roles).to.deep.equal([]);
+      expect(user.rolesNeedRefresh).to.be.true;
       expect(res.cookie).to.have.been.calledOnceWith('roles', [], { httpOnly: true });
       expect(next).to.have.been.calledOnceWithExactly();
     });

@@ -20,8 +20,14 @@ export async function refreshSessionRoles(user: SessionRoleUser): Promise<void> 
     throw new Error('Unable to load roles without an OIDC client and access token');
   }
 
+  // The Passport profile retains the sign-in subject after the token set is replaced.
+  const expectedSubject = user.userinfo.sub;
+  if (typeof expectedSubject !== 'string' || !expectedSubject.trim()) {
+    throw new Error('The authenticated session has no OIDC subject');
+  }
+
   const { roles, sub } = await client.userinfo(token);
-  if (user.userinfo.sub && sub !== user.userinfo.sub) {
+  if (sub !== expectedSubject) {
     throw new Error('UserInfo subject does not match the authenticated session');
   }
   if (!Array.isArray(roles) || roles.some((role) => typeof role !== 'string')) {
