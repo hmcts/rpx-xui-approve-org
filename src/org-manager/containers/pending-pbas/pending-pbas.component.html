@@ -4,29 +4,37 @@
 }
 </h2>
 @if (pbasLoaded) {
-  <div class="organisation-table-container">
+  <div class="organisation-table-container" role="region" aria-label="New PBA requests" tabindex="0">
     @if (pendingPBAsCount) {
       <table class="govuk-table">
         <thead class="govuk-table__head">
           <tr class="govuk-table__row">
-            <th class="govuk-table__header" scope="col">Organisation</th>
+            <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('organisationName')">
+              <button type="button" class="registration-sort-button" (click)="sortBy('organisationName')">
+                Organisation
+                <span class="registration-sort-arrow" aria-hidden="true"></span>
+              </button>
+            </th>
             <th class="govuk-table__header" scope="col">PBAs</th>
             <th class="govuk-table__header" scope="col">Administrator</th>
-            <th class="govuk-table__header" scope="col">Date received</th>
+            <th class="govuk-table__header no-wrap" scope="col" [attr.aria-sort]="ariaSort('dateReceived')">
+              <button type="button" class="registration-sort-button" (click)="sortBy('dateReceived')">
+                Date received
+                <span class="registration-sort-arrow" aria-hidden="true"></span>
+              </button>
+            </th>
             <th class="govuk-table__header" scope="col">
               <span class="govuk-visually-hidden">Actions</span>
             </th>
           </tr>
         </thead>
-        <tbody class="govuk-table__body">
-          @for (org of orgsWithPendingPBAs | paginate: { itemsPerPage: $safeNavigationMigration(pagination?.page_size), currentPage: $safeNavigationMigration(pagination?.page_number), totalItems: pendingPBAsCount }; track org.organisationId) {
+        <tbody class="govuk-table__body" [attr.aria-busy]="sortLoading ? 'true' : null">
+          @for (org of (sortLoading ? [] : orgsWithPendingPBAs) | paginate: { itemsPerPage: $safeNavigationMigration(pagination?.page_size), currentPage: $safeNavigationMigration(pagination?.page_number), totalItems: pendingPBAsCount }; track org.organisationId) {
             <tr class="govuk-table__row">
               <td class="govuk-table__cell">{{org.name}}</td>
               <td class="govuk-table__cell no-wrap">
-                @for (pba of org.pbaNumbers; track pba) {
-                  <div>
-                    {{pba.pbaNumber}}
-                  </div>
+                @for (pba of org.pbaNumbers; track pba.pbaNumber) {
+                  <div>{{pba.pbaNumber}}</div>
                 }
               </td>
               <td class="govuk-table__cell">
@@ -40,9 +48,8 @@
               <td class="govuk-table__cell no-wrap">
                 {{getReceivedDate(org.pbaNumbers) | date:'dd/MM/yyyy'}}
               </td>
-              <td class="govuk-table__cell">
-                <a class="govuk-link" [routerLink]="['new', org.organisationId]"
-                routerLinkActive="router-link-active">View</a>
+              <td class="govuk-table__cell no-wrap">
+                <a class="govuk-link" [routerLink]="['new', org.organisationId]" routerLinkActive="router-link-active">View</a>
               </td>
             </tr>
           }
@@ -52,7 +59,7 @@
       <span class="govuk-body">There are no new PBA requests.</span>
     }
   </div>
-  @if (pbasLoaded && pendingPBAsCount > pagination.page_size) {
+  @if (!sortLoading && pendingPBAsCount > pagination.page_size) {
     <xuilib-hmcts-pagination
       (pageChange)="onPaginationHandler($event)" [pageSize]="pagination.page_size"></xuilib-hmcts-pagination>
   }

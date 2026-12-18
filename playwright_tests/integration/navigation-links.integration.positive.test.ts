@@ -104,12 +104,13 @@ test.describe(
       });
     });
 
-    test('Active users tab back link returns to active list, then pending list, then pending details', async ({
+    test('Back from Users returns to the same active organisation before returning to the active list', async ({
       page,
       organisationApprovalsPage
     }) => {
-      const { pendingOrganisationId, pendingOrganisationName, activeOrganisationName } =
+      const { pendingOrganisationId, pendingOrganisationName, activeOrganisationId, activeOrganisationName } =
         await setupNavigationLinksIntegrationPage(page);
+      const activeDetailsUrl = new RegExp(`/organisation-details/${activeOrganisationId}$`);
 
       await test.step('Open active organisation users tab', async () => {
         await organisationApprovalsPage.openActiveOrganisationsTab();
@@ -117,9 +118,18 @@ test.describe(
         await expect(organisationApprovalsPage.tabPanel).toBeVisible();
         await expect(organisationApprovalsPage.activeOrganisationRowByText(activeOrganisationName)).toBeVisible();
         await organisationApprovalsPage.openFirstActiveOrganisation();
+        await expect(page).toHaveURL(activeDetailsUrl);
 
         await organisationApprovalsPage.openUsersTab();
         await expect(organisationApprovalsPage.usersList).toBeVisible();
+      });
+
+      await test.step('Use back link to return to the selected organisation details', async () => {
+        await organisationApprovalsPage.clickBackLink();
+        await expect(page).toHaveURL(activeDetailsUrl);
+        await expect(organisationApprovalsPage.detailsPanel).toBeVisible();
+        await expect(organisationApprovalsPage.organisationNameSummaryValue).toHaveText(activeOrganisationName);
+        await expect(organisationApprovalsPage.usersList).toBeHidden();
       });
 
       await test.step('Use back link to return to active list', async () => {

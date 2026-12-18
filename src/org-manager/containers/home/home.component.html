@@ -10,7 +10,8 @@
     @for (message of notificationBanners; track message) {
       <app-notification-banner-component bannerType="{{message.bannerType}}">{{message.bannerMessage}}</app-notification-banner-component>
     }
-    <app-search-organisations-form [searchString]="searchString" (submitForm)="submitSearch($event)"></app-search-organisations-form>
+    <app-search-organisations-form [searchString]="searchString" (submitForm)="submitSearch($event)"
+      (resetForm)="submitSearch('', true)"></app-search-organisations-form>
 
     <!-- The tabs -->
     <div class="govuk-tabs" data-module="govuk-tabs">

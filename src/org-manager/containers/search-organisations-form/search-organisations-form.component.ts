@@ -14,6 +14,7 @@ import { OrganisationService } from '../../services';
 export class SearchOrganisationsFormComponent implements OnInit, OnDestroy {
   @Input() public searchString: string;
   @Output() public submitForm = new EventEmitter();
+  @Output() public resetForm = new EventEmitter<void>();
   private subscription: Subscription;
   public searchOrgForm: FormGroup;
   constructor(
@@ -47,7 +48,7 @@ export class SearchOrganisationsFormComponent implements OnInit, OnDestroy {
 
   public onReset(): void {
     this.searchOrgForm.controls.search.setValue('');
-    this.onSubmit();
+    this.resetForm.emit();
   }
 
   public ngOnDestroy(): void {
