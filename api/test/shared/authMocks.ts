@@ -1,4 +1,6 @@
+import { AUTH, oidc } from '@hmcts/rpx-xui-node-lib';
 import * as sinon from 'sinon';
+import type { SessionRoleUser } from '../../auth/session-roles';
 import { EnhancedRequest } from '../../models/enhanced-request.interface';
 import { MockAxiosInstance, createMockAxiosInstance } from './httpMocks';
 
@@ -39,7 +41,31 @@ export const createMockEnhancedRequest = (overrides: Partial<MockEnhancedRequest
   ...overrides
 });
 
+export function createOidcSessionUser(roles: string[]): Promise<SessionRoleUser> {
+  const tokenSet = { access_token: 'refreshed-token' } as Parameters<typeof oidc.verify>[0];
+  const userinfo = { sub: 'user-1', uid: 'user@example.com', roles };
+
+  return new Promise((resolve, reject) => {
+    oidc.verify(tokenSet, userinfo, (error, user) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      oidc.emitIfListenersExist(AUTH.EVENT.SERIALIZE_USER, user, (serializationError, serializedUser) => {
+        if (serializationError) {
+          reject(serializationError);
+          return;
+        }
+        resolve(JSON.parse(JSON.stringify(serializedUser)));
+      });
+    });
+  });
+}
+
 export const createMockResponse = () => ({
+  locals: {},
+  clearCookie: sinon.stub().returnsThis(),
+  set: sinon.stub().returnsThis(),
   status: sinon.stub().returnsThis(),
   send: sinon.stub().returnsThis(),
   json: sinon.stub().returnsThis(),

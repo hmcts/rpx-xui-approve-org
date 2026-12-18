@@ -8,7 +8,6 @@ describe('user/index', () => {
   let mockResponse: any;
   let mockLogger: any;
   let configStub: any;
-  let consoleLogStub: any;
 
   beforeEach(() => {
     mockRequest = {
@@ -22,14 +21,16 @@ describe('user/index', () => {
     };
 
     mockResponse = {
+      locals: {},
       send: sinon.stub(),
+      set: sinon.stub(),
+      cookie: sinon.stub(),
       status: sinon.stub().returnsThis()
     };
 
     mockLogger = createMockLogger();
     configStub = sinon.stub().returns('1800'); // 30 minutes
-    consoleLogStub = sinon.stub(console, 'log');
-
+    configStub.withArgs('cookies.roles').returns('configured-roles');
     sinon.stub(require('../lib/log4jui'), 'getLogger').returns(mockLogger);
     sinon.stub(require('../configuration'), 'getConfigValue').callsFake(configStub);
   });
@@ -42,6 +43,7 @@ describe('user/index', () => {
     let router: any;
 
     beforeEach(() => {
+      delete require.cache[require.resolve('../auth/session-roles')];
       delete require.cache[require.resolve('./index')];
       const module = require('./index');
       router = module.router;
@@ -52,7 +54,6 @@ describe('user/index', () => {
       handler(mockRequest, mockResponse);
 
       expect(configStub).to.have.been.calledWith('userTimeoutInSeconds');
-      expect(consoleLogStub).to.have.been.calledWith('getConfigValue(USER_TIMEOUT_IN_SECONDS)', '1800');
 
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData).to.deep.include({
@@ -77,8 +78,10 @@ describe('user/index', () => {
       });
     });
 
-    it('should return the OIDC user email from passport userinfo', () => {
+    it('should return OIDC user details and replace the old roles cookie', async () => {
+      mockRequest.sessionID = 'current-session';
       mockRequest.session = {
+        id: mockRequest.sessionID,
         passport: {
           user: {
             userinfo: {
@@ -90,11 +93,42 @@ describe('user/index', () => {
       };
 
       const handler = router.stack[0].route.stack[0].handle;
+      mockRequest.sessionStore = { get: sinon.stub().callsArgWith(1, null, mockRequest.session) };
+      const responseEnded = new Promise<void>((resolve) => {
+        mockResponse.end = sinon.stub().callsFake(resolve);
+      });
+      mockResponse.send.callsFake(() => mockResponse.end());
       handler(mockRequest, mockResponse);
+      await responseEnded;
 
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData.email).to.equal('oidc-user@example.com');
       expect(sentData.roles).to.deep.equal(['prd-admin']);
+      expect(mockResponse.cookie).to.have.been.calledOnceWith('configured-roles', ['prd-admin'], { httpOnly: true });
+      expect(mockResponse.set).to.have.been.calledWith('Cache-Control', 'private, no-store');
+    });
+
+    it('should return authenticated roles when legacy session user details are also present', () => {
+      mockRequest.session.user.roles = ['legacy-role'];
+      mockRequest.session.passport = { user: { userinfo: { roles: ['prd-admin'] } } };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      handler(mockRequest, mockResponse);
+
+      const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
+      expect(sentData.email).to.equal('test@example.com');
+      expect(sentData.roles).to.deep.equal(['prd-admin']);
+    });
+
+    it('should leave the cookie already written during session verification alone', () => {
+      mockResponse.locals.rolesCookieSet = true;
+      mockRequest.session.passport = { user: { userinfo: { roles: ['prd-admin'] } } };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      handler(mockRequest, mockResponse);
+
+      expect(mockResponse.cookie).not.to.have.been.called;
+      expect(JSON.parse(mockResponse.send.firstCall.args[0]).roles).to.deep.equal(['prd-admin']);
     });
 
     it('should handle JSON stringify error', () => {
@@ -120,14 +154,6 @@ describe('user/index', () => {
 
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData.idleTime).to.equal(3600000); // 3600 * 1000
-    });
-
-    it('should log the user payload', () => {
-      const handler = router.stack[0].route.stack[0].handle;
-      handler(mockRequest, mockResponse);
-
-      expect(consoleLogStub).to.have.been.calledTwice;
-      expect(consoleLogStub.secondCall.args[0]).to.include('test-user-id');
     });
   });
 

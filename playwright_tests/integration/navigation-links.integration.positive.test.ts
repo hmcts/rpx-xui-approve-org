@@ -1,4 +1,5 @@
 import { test, expect } from '../page-objects/page.fixtures';
+import { config } from '../config/config';
 import {
   activeListUrlPattern,
   pendingListUrlPattern,
@@ -11,6 +12,20 @@ test.describe(
     tag: ['@nav-links', '@positive']
   },
   () => {
+    test('Retrying role lookup returns to the New PBAs deep link', async ({ page }) => {
+      await setupNavigationLinksIntegrationPage(page, { authenticate: false });
+      await page.route('**/auth/isAuthenticated', (route) => route.fulfill({ json: true }));
+      await page.route('**/api/user/details', (route) => route.fulfill({ json: { roles: ['prd-admin'] } }));
+      await page.route('**/api/user/details', (route) => route.fulfill({ status: 503 }), { times: 1 });
+
+      const deepLink = new URL('/organisation/pbas?source=bookmark#main-content', config.baseUrl).toString();
+      await page.goto(deepLink);
+      await page.getByRole('button', { name: 'Try again' }).click();
+
+      await expect(page).toHaveURL(deepLink);
+      await expect(page.getByRole('heading', { name: /New PBAs/ })).toBeVisible();
+    });
+
     test('Pending org details back link returns to pending list', async ({ page, organisationApprovalsPage }) => {
       const { pendingOrganisationId, pendingOrganisationName } = await setupNavigationLinksIntegrationPage(page);
 

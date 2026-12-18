@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { RouterTestingModule } from '@angular/router/testing';
-import { CookieService } from 'ngx-cookie';
+import { RoleService } from '@hmcts/rpx-xui-common-lib';
 import { Subject } from 'rxjs';
 import { AuthService } from '../../../services/auth/auth.service';
 import { SitemapComponent } from './sitemap.component';
@@ -10,19 +10,19 @@ import { SitemapComponent } from './sitemap.component';
 describe('SitemapComponent', () => {
   let fixture: ComponentFixture<SitemapComponent>;
   let authentication: Subject<boolean>;
-  let cookieService: jasmine.SpyObj<CookieService>;
+  let roleService: RoleService;
   const helpLinks = ['/accessibility', '/cookies', '/privacy-policy', '/terms-and-conditions', '/sitemap'];
   const organisationLinks = ['/organisation/pending', '/organisation/pbas', '/organisation/active'];
 
   beforeEach(waitForAsync(() => {
     authentication = new Subject<boolean>();
-    cookieService = jasmine.createSpyObj('CookieService', ['get']);
+    roleService = new RoleService();
     TestBed.configureTestingModule({
       imports: [CommonModule, RouterTestingModule],
       declarations: [SitemapComponent],
       providers: [
         { provide: AuthService, useValue: { isAuthenticated: () => authentication } },
-        { provide: CookieService, useValue: cookieService }
+        { provide: RoleService, useValue: roleService }
       ]
     }).compileComponents();
   }));
@@ -37,7 +37,7 @@ describe('SitemapComponent', () => {
   }
 
   function setAccess(authenticated: boolean, roles: string[]): void {
-    cookieService.get.and.returnValue(encodeURIComponent(`j:${JSON.stringify(roles)}`));
+    roleService.roles = roles;
     authentication.next(authenticated);
     fixture.detectChanges();
   }
@@ -46,7 +46,7 @@ describe('SitemapComponent', () => {
     expect(destinations()).toEqual(helpLinks);
   });
 
-  it('should hide restricted links and headings when signed out, even with role cookies', () => {
+  it('should hide restricted links and headings when signed out, even when roles were previously loaded', () => {
     setAccess(false, ['prd-admin', 'cwd-admin']);
     expect(destinations()).toEqual(helpLinks);
     const headings = fixture.debugElement.queryAll(By.css('h2')).map((heading) => heading.nativeElement.textContent.trim());
@@ -73,19 +73,14 @@ describe('SitemapComponent', () => {
     expect(destinations()).toEqual(helpLinks);
   });
 
-  it('should hide restricted links when the roles cookie is missing', () => {
+  it('should hide restricted links while authenticated roles are loading', () => {
     authentication.next(true);
     fixture.detectChanges();
     expect(destinations()).toEqual(helpLinks);
-  });
 
-  ['j:invalid', 'j:null', 'j:"prd-admin"', '%'].forEach((cookie) => {
-    it(`should hide restricted links for malformed roles: ${cookie}`, () => {
-      cookieService.get.and.returnValue(cookie);
-      authentication.next(true);
-      fixture.detectChanges();
-      expect(destinations()).toEqual(helpLinks);
-    });
+    roleService.roles = ['cwd-admin'];
+    fixture.detectChanges();
+    expect(destinations()).toEqual(['/caseworker-details', ...helpLinks]);
   });
 
   it('should keep help links visible if the authentication check fails', () => {
