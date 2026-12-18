@@ -12,7 +12,7 @@ import { CookieService } from 'ngx-cookie';
 import { LoggerTestingModule } from 'ngx-logger/testing';
 import { Observable, of } from 'rxjs';
 import { AuthService } from 'src/services/auth/auth.service';
-import { SessionRoleGuard } from 'src/services/auth/session-role.guard';
+import { SessionRoleGuard } from '../services/auth/session-role.guard';
 import { SharedModule } from 'src/shared/shared.module';
 import { ROUTES } from './app.routes';
 import { RedirectComponent } from './containers';

@@ -10,7 +10,7 @@ import {
 
 import { Routes } from '@angular/router';
 import { AuthGuard } from 'src/services/auth/auth.guard';
-import { SessionRoleGuard } from 'src/services/auth/session-role.guard';
+import { SessionRoleGuard } from '../services/auth/session-role.guard';
 import { NotAuthorisedComponent } from './components/not-authorised/not-authorised.component';
 import { ServiceDownComponent } from './components/service-down/service-down.component';
 import { SignedOutComponent } from './components/signed-out/signed-out.component';
