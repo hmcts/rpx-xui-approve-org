@@ -7,7 +7,6 @@ import helmet from 'helmet';
 import * as path from 'path';
 import * as healthcheck from '@hmcts/nodejs-healthcheck';
 import { AuthOptions, csp, SECURITY_POLICY, SESSION, xuiNode } from '@hmcts/rpx-xui-node-lib';
-import { attach } from './auth';
 import { environmentCheckText, getConfigValue, getEnvironment, showFeature } from './configuration';
 import { ERROR_NODE_CONFIG_ENV, SESSION_COOKIE_NAME } from './configuration/constants';
 import {
@@ -266,11 +265,6 @@ if (showFeature(FEATURE_REDIS_ENABLED)) {
 }
 
 healthcheck.addTo(app, healthChecks);
-
-/**
- * We are attaching authentication to all subsequent routes.
- */
-app.use(attach); // its called in routes.ts - no need to call it here
 
 /**
  * Secure Routes

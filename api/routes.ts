@@ -1,6 +1,7 @@
 import { xuiNode } from '@hmcts/rpx-xui-node-lib';
 import * as express from 'express';
 import allUserListWithoutRolesRouter from './allUserListWithoutRoles';
+import { attach } from './auth';
 import caseWorkerDetailsRouter from './caseWorkerDetailsRouter';
 import environment from './environment';
 import healthCheck from './healthCheck';
@@ -17,7 +18,7 @@ const router = express.Router({ mergeParams: true });
 // open routes
 router.use('/environment', environment);
 
-router.use(xuiNode.authenticate);
+router.use(xuiNode.authenticate, attach);
 router.use('/user', userDetailsRouter);
 router.use('/decisions', stateRouter);
 router.use('/healthCheck', healthCheck);

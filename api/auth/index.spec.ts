@@ -1,10 +1,16 @@
 import { AUTH, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
+import * as express from 'express';
+import * as session from 'express-session';
+import { once } from 'node:events';
+import { AddressInfo } from 'node:net';
+import { Passport } from 'passport';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
 import { attach } from './index';
 import * as appInsights from '../lib/appInsights';
 import * as log4jui from '../lib/log4jui';
+import routes from '../routes';
 import { createMockEnhancedRequest, createMockResponse, createMockNextFunction, createOidcSessionUser } from '../test/shared/authMocks';
 import { createMockAxiosInstance } from '../test/shared/httpMocks';
 import { createConfigMock } from '../test/shared/configMocks';
@@ -20,7 +26,8 @@ describe('auth/index', () => {
 
   beforeEach(() => {
     configMock = createConfigMock({
-      'cookies.roles': 'roles'
+      'cookies.roles': 'roles',
+      'services.rdProfessionalApi': 'https://prd.example.test'
     });
 
     mockAxiosInstance = createMockAxiosInstance();
@@ -90,6 +97,27 @@ describe('auth/index', () => {
       expect(mockNext).to.have.been.calledOnce;
       expect(mockNext).to.have.been.calledWith(); // Called with no arguments
       expect(result).to.be.undefined; // Function doesn't return anything
+    });
+
+    it('should invalidate the session if the retried UserInfo request identifies a different account', async () => {
+      userinfo.resolves({ sub: 'another-user', roles: ['prd-admin'] });
+      const user = await createOidcSessionUser([]);
+      user.rolesNeedRefresh = true;
+      const destroy = sinon.stub().callsArg(0);
+      const req = { session: { passport: { user }, destroy }, path: '/organisations' };
+      const res = createMockResponse();
+      const next = createMockNextFunction();
+
+      await attach(req as any, res as any, next);
+
+      expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
+      expect(user.userinfo.roles).to.deep.equal([]);
+      expect(destroy).to.have.been.calledOnce;
+      expect(res.clearCookie).to.have.been.calledWith('ao-webapp', { httpOnly: true });
+      expect(res.clearCookie).to.have.been.calledWith('roles', { httpOnly: true });
+      expect(res.status).to.have.been.calledOnceWith(401);
+      expect(httpStub).not.to.have.been.called;
+      expect(next).not.to.have.been.called;
     });
   });
 
@@ -293,19 +321,93 @@ describe('auth/index', () => {
       expect(next).to.have.been.calledOnceWithExactly();
     });
 
-    it('should reject refreshed roles if the Passport session has no subject', async () => {
+    it('should require sign-in if the Passport session has no subject', async () => {
       const user = await createOidcSessionUser(['prd-admin']);
       delete user.userinfo.sub;
+      const destroy = sinon.stub().callsArg(0);
       const res = createMockResponse();
       const next = createMockNextFunction();
 
-      await successCallback({ isRefresh: true, session: { passport: { user } } }, res, next);
+      await successCallback({ isRefresh: true, path: '/api/organisations', session: { passport: { user }, destroy } }, res, next);
 
       expect(userinfo).not.to.have.been.called;
-      expect(user.userinfo.roles).to.deep.equal([]);
-      expect(user.rolesNeedRefresh).to.be.true;
-      expect(res.cookie).to.have.been.calledOnceWith('roles', [], { httpOnly: true });
-      expect(next).to.have.been.calledOnceWithExactly();
+      expect(destroy).to.have.been.calledOnce;
+      expect(res.clearCookie).to.have.been.calledWith('ao-webapp', { httpOnly: true });
+      expect(res.clearCookie).to.have.been.calledWith('roles', { httpOnly: true });
+      expect(res.status).to.have.been.calledOnceWith(401);
+      expect(res.cookie).not.to.have.been.called;
+      expect(next).not.to.have.been.called;
+    });
+
+    it('should keep the replacement bearer from protected handlers until UserInfo verifies it', async () => {
+      userinfo.onFirstCall().rejects(new Error('IDAM unavailable'));
+      userinfo.onSecondCall().rejects(new Error('IDAM unavailable'));
+      userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+      const refresh = sinon.stub().resolves({ access_token: 'refreshed-token' });
+      const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
+      user.tokenset.accessToken = 'expired-token';
+      mockAxiosInstance.get.resolves({ data: { organisations: [] } });
+
+      const OidcStrategy = oidc.constructor as new () => typeof oidc;
+      const strategy = new OidcStrategy();
+      strategy.on(AUTH.EVENT.AUTHENTICATE_SUCCESS, successCallback);
+      sinon.stub(strategy, 'getClient').returns({ refresh } as unknown as ReturnType<typeof oidc.getClient>);
+      sinon.stub(strategy, 'isTokenExpired').callsFake((token) => token === 'expired-token');
+
+      const app = express();
+      const passport = new Passport();
+      passport.serializeUser((profile, done) => done(null, profile));
+      passport.deserializeUser((profile: Express.User, done) => done(null, profile));
+      app.use(session({ secret: 'refresh-verification-fixture', resave: false, saveUninitialized: false }));
+      app.use(passport.initialize(), passport.session());
+      app.post('/fixture/session', (req, res, next) => {
+        req.logIn(user, (error) => {
+          if (error) {
+            return next(error);
+          }
+          res.sendStatus(204);
+        });
+      });
+      app.use(strategy.keepAliveHandler, strategy.setHeaders);
+      app.use('/api', routes);
+      const server = app.listen(0, '127.0.0.1');
+
+      try {
+        await once(server, 'listening');
+        const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        const login = await fetch(`${baseUrl}/fixture/session`, { method: 'POST' });
+        expect(login.status).to.equal(204);
+        const cookie = login.headers.get('set-cookie').split(';', 1)[0];
+        const options = { headers: { cookie } };
+
+        const refreshResponse = await fetch(`${baseUrl}/api/organisations`, options);
+        expect(refreshResponse.status).to.equal(503);
+        expect(refreshResponse.headers.get('cache-control')).to.equal('private, no-store');
+        expect(refresh).to.have.been.calledOnce;
+        expect(userinfo).to.have.been.calledOnceWithExactly('refreshed-token');
+        expect(httpStub).not.to.have.been.called;
+
+        const detailsResponse = await fetch(`${baseUrl}/api/user/details`, options);
+        expect(detailsResponse.status).to.equal(503);
+        expect(userinfo).to.have.callCount(2);
+        expect(httpStub).not.to.have.been.called;
+        expect(mockAxiosInstance.get).not.to.have.been.called;
+
+        const retryResponse = await fetch(`${baseUrl}/api/organisations`, options);
+        expect(retryResponse.status).to.equal(200);
+        expect(await retryResponse.json()).to.deep.equal([]);
+        expect(retryResponse.headers.get('set-cookie')).to.match(/^roles=.*; HttpOnly$/);
+        expect(userinfo).to.have.callCount(3);
+        expect(refresh).to.have.been.calledOnce;
+        expect(httpStub).to.have.been.calledOnce;
+        expect(httpStub.firstCall.args[0].headers).to.include({
+          Authorization: 'Bearer refreshed-token',
+          'user-roles': 'prd-admin'
+        });
+        expect(mockAxiosInstance.get).to.have.been.calledOnce;
+      } finally {
+        await server[Symbol.asyncDispose]();
+      }
     });
 
     it('should handle missing roles gracefully', () => {

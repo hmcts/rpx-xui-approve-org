@@ -6,8 +6,8 @@ import { http } from '../lib/http';
 import * as log4jui from '../lib/log4jui';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
 import {
-  invalidateMismatchedSession,
-  OidcSubjectMismatchError,
+  invalidateUnverifiedSession,
+  OidcSignInRequiredError,
   refreshSessionRoles,
   SessionRoleUser,
   setRolesCookie
@@ -42,11 +42,12 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
   };
 
   return refreshSessionRoles(user).then(continueRequest, (error: unknown) => {
-    if (error instanceof OidcSubjectMismatchError) {
-      logger.warn('Invalidating session after an OIDC subject mismatch');
-      return invalidateMismatchedSession(req, res);
+    if (error instanceof OidcSignInRequiredError) {
+      logger.warn(error.message);
+      return invalidateUnverifiedSession(req, res);
     }
     logger.warn('Could not reload roles after refreshing the session');
+    // Protected routes check the pending flag before attaching a downstream client.
     continueRequest();
   }).catch(next);
 };
@@ -85,7 +86,34 @@ xuiNode.on(AUTH.EVENT.AUTHENTICATE_SUCCESS, successCallback);
 xuiNode.on(AUTH.EVENT.AUTHENTICATE_ACCESS_DENIED, accessDeniedCallback);
 
 export async function attach(req: EnhancedRequest, res: express.Response, next: express.NextFunction) {
-  if (!req.http) {
+  const user: SessionRoleUser | undefined = req.session?.passport?.user;
+  const rolesNeedRefresh = user?.rolesNeedRefresh;
+
+  if (rolesNeedRefresh) {
+    // The refresh callback has already tried UserInfo on the request that replaced the token.
+    if (!req.isRefresh) {
+      try {
+        await refreshSessionRoles(user);
+      } catch (error) {
+        if (error instanceof OidcSignInRequiredError) {
+          logger.warn(error.message);
+          return invalidateUnverifiedSession(req, res);
+        }
+        logger.warn('Could not verify the refreshed session for a protected request');
+      }
+    }
+
+    if (user.rolesNeedRefresh) {
+      res.set('Cache-Control', 'private, no-store');
+      return res.status(503).send('Could not load user roles');
+    }
+
+    // Replace the role header that the node library populated from the pending session.
+    req.headers['user-roles'] = user.userinfo.roles.join();
+    setRolesCookie(res, user.userinfo.roles);
+  }
+
+  if (rolesNeedRefresh || !req.http) {
     req.http = http(req);
   }
   next();

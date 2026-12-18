@@ -1,3 +1,4 @@
+import { xuiNode } from '@hmcts/rpx-xui-node-lib';
 import { expect } from './test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
@@ -19,14 +20,10 @@ function hasMountedPath(router: any, path: string): boolean {
 }
 
 describe('routes', () => {
-  let mockXuiNode: any;
+  let authenticateStub: sinon.SinonStub;
 
   beforeEach(() => {
-    mockXuiNode = {
-      authenticate: sinon.stub()
-    };
-
-    sinon.stub(require('@hmcts/rpx-xui-node-lib'), 'xuiNode').value(mockXuiNode);
+    authenticateStub = sinon.stub(xuiNode, 'authenticate');
   });
 
   afterEach(() => {
@@ -52,14 +49,17 @@ describe('routes', () => {
       // First route should be environment (open route)
       const environmentRoute = router.stack[0];
       expect(layerMatchesPath(environmentRoute, '/environment/config')).to.be.true;
-      expect(router.stack[1].handle).to.equal(mockXuiNode.authenticate);
+      expect(router.stack[1].handle).to.equal(authenticateStub);
     });
 
-    it('should use xuiNode authenticate middleware', () => {
+    it('should verify pending sessions between authentication and the protected routes', () => {
       delete require.cache[require.resolve('./routes')];
-      require('./routes').default;
+      const router = require('./routes').default;
+      const { attach } = require('./auth');
 
-      expect(mockXuiNode.authenticate).to.exist;
+      expect(router.stack[1].handle).to.equal(authenticateStub);
+      expect(router.stack[2].handle).to.equal(attach);
+      expect(layerMatchesPath(router.stack[3], '/user/details')).to.be.true;
     });
 
     it('should configure all protected routes', () => {

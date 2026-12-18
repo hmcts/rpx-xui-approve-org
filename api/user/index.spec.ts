@@ -1,8 +1,6 @@
-import { oidc } from '@hmcts/rpx-xui-node-lib';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
-import { createOidcSessionUser } from '../test/shared/authMocks';
 import { createMockLogger } from '../test/shared/loggerMocks';
 
 describe('user/index', () => {
@@ -10,7 +8,6 @@ describe('user/index', () => {
   let mockResponse: any;
   let mockLogger: any;
   let configStub: any;
-  let userinfo: sinon.SinonStub;
 
   beforeEach(() => {
     mockRequest = {
@@ -24,8 +21,8 @@ describe('user/index', () => {
     };
 
     mockResponse = {
+      locals: {},
       send: sinon.stub(),
-      clearCookie: sinon.stub(),
       set: sinon.stub(),
       cookie: sinon.stub(),
       status: sinon.stub().returnsThis()
@@ -34,9 +31,6 @@ describe('user/index', () => {
     mockLogger = createMockLogger();
     configStub = sinon.stub().returns('1800'); // 30 minutes
     configStub.withArgs('cookies.roles').returns('configured-roles');
-    userinfo = sinon.stub();
-    sinon.stub(oidc, 'getClient').returns({ userinfo } as unknown as ReturnType<typeof oidc.getClient>);
-
     sinon.stub(require('../lib/log4jui'), 'getLogger').returns(mockLogger);
     sinon.stub(require('../configuration'), 'getConfigValue').callsFake(configStub);
   });
@@ -104,7 +98,6 @@ describe('user/index', () => {
       expect(sentData.roles).to.deep.equal(['prd-admin']);
       expect(mockResponse.cookie).to.have.been.calledOnceWith('configured-roles', ['prd-admin'], { httpOnly: true });
       expect(mockResponse.set).to.have.been.calledWith('Cache-Control', 'private, no-store');
-      expect(userinfo).not.to.have.been.called;
     });
 
     it('should return authenticated roles when legacy session user details are also present', () => {
@@ -119,8 +112,8 @@ describe('user/index', () => {
       expect(sentData.roles).to.deep.equal(['prd-admin']);
     });
 
-    it('should leave the cookie already written by the refresh callback alone', () => {
-      mockRequest.isRefresh = true;
+    it('should leave the cookie already written during session verification alone', () => {
+      mockResponse.locals.rolesCookieSet = true;
       mockRequest.session.passport = { user: { userinfo: { roles: ['prd-admin'] } } };
 
       const handler = router.stack[0].route.stack[0].handle;
@@ -128,65 +121,6 @@ describe('user/index', () => {
 
       expect(mockResponse.cookie).not.to.have.been.called;
       expect(JSON.parse(mockResponse.send.firstCall.args[0]).roles).to.deep.equal(['prd-admin']);
-    });
-
-    it('should retry UserInfo on the next request after an unsuccessful refresh', async () => {
-      userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
-      const user = await createOidcSessionUser([]);
-      user.rolesNeedRefresh = true;
-      mockRequest.session.passport = { user };
-
-      const handler = router.stack[0].route.stack[0].handle;
-      await handler(mockRequest, mockResponse);
-
-      expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
-      expect(user.rolesNeedRefresh).to.be.undefined;
-      expect(JSON.parse(mockResponse.send.firstCall.args[0]).roles).to.deep.equal(['prd-admin']);
-      expect(mockResponse.cookie).to.have.been.calledOnceWith('configured-roles', ['prd-admin'], { httpOnly: true });
-    });
-
-    it('should return a retryable error without fetching UserInfo twice on the same request', async () => {
-      mockRequest.isRefresh = true;
-      mockRequest.session.passport = { user: { rolesNeedRefresh: true, userinfo: { roles: [] } } };
-
-      const handler = router.stack[0].route.stack[0].handle;
-      await handler(mockRequest, mockResponse);
-
-      expect(mockResponse.status).to.have.been.calledOnceWith(503);
-      expect(userinfo).not.to.have.been.called;
-    });
-
-    it('should keep roles invalidated when UserInfo is still unavailable', async () => {
-      userinfo.rejects(new Error('IDAM unavailable'));
-      const user = await createOidcSessionUser([]);
-      user.rolesNeedRefresh = true;
-      mockRequest.session.passport = { user };
-
-      const handler = router.stack[0].route.stack[0].handle;
-      await handler(mockRequest, mockResponse);
-
-      expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
-      expect(user.rolesNeedRefresh).to.be.true;
-      expect(mockResponse.status).to.have.been.calledOnceWith(503);
-      expect(mockResponse.cookie).not.to.have.been.called;
-    });
-
-    it('should destroy the session if UserInfo identifies a different account on retry', async () => {
-      userinfo.resolves({ sub: 'another-user', roles: ['xui-approver-userdata'] });
-      const user = await createOidcSessionUser([]);
-      user.rolesNeedRefresh = true;
-      const destroy = sinon.stub().callsArg(0);
-      mockRequest.session = { passport: { user }, destroy };
-
-      const handler = router.stack[0].route.stack[0].handle;
-      await handler(mockRequest, mockResponse);
-
-      expect(user.userinfo.roles).to.deep.equal([]);
-      expect(destroy).to.have.been.calledOnce;
-      expect(mockResponse.clearCookie).to.have.been.calledWith('ao-webapp', { httpOnly: true });
-      expect(mockResponse.clearCookie).to.have.been.calledWith('configured-roles', { httpOnly: true });
-      expect(mockResponse.status).to.have.been.calledOnceWith(401);
-      expect(mockResponse.cookie).not.to.have.been.called;
     });
 
     it('should handle JSON stringify error', () => {

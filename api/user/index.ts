@@ -1,5 +1,5 @@
 import * as express from 'express';
-import { invalidateMismatchedSession, OidcSubjectMismatchError, refreshSessionRoles, setRolesCookie } from '../auth/session-roles';
+import { setRolesCookie } from '../auth/session-roles';
 import { getConfigValue } from '../configuration';
 import { USER_TIMEOUT_IN_SECONDS } from '../configuration/references';
 import * as log4jui from '../lib/log4jui';
@@ -9,26 +9,9 @@ const logger = log4jui.getLogger('auth');
 export const router = express.Router({ mergeParams: true });
 router.get('/details', handleUserRoute);
 
-async function handleUserRoute(req, res) {
+function handleUserRoute(req, res) {
   res.set('Cache-Control', 'private, no-store');
-  const user = req.session.passport?.user;
-  if (user?.rolesNeedRefresh) {
-    if (req.isRefresh) {
-      return res.status(503).send('Could not load user roles');
-    }
-    try {
-      await refreshSessionRoles(user);
-    } catch (error) {
-      if (error instanceof OidcSubjectMismatchError) {
-        logger.warn('Invalidating session after an OIDC subject mismatch on retry');
-        return invalidateMismatchedSession(req, res);
-      }
-      logger.warn('Could not reload roles for the user-details request');
-      return res.status(503).send('Could not load user roles');
-    }
-  }
-
-  const passportUser = user?.userinfo;
+  const passportUser = req.session.passport?.user?.userinfo;
   const sessionUser = req.session.user || passportUser || {};
   const UserDetails = {
     ...sessionUser,
@@ -43,7 +26,7 @@ async function handleUserRoute(req, res) {
     if (!objectContainsOnlySafeCharacters(UserDetails)) {
       return res.status(400).send('Invalid user details');
     }
-    if (!req.isRefresh && Array.isArray(passportUser?.roles)) {
+    if (!res.locals.rolesCookieSet && Array.isArray(passportUser?.roles)) {
       setRolesCookie(res, passportUser.roles);
     }
     res.send(payload);

@@ -10,14 +10,14 @@ export interface SessionRoleUser {
   userinfo: { roles: string[]; sub?: string };
 }
 
-export class OidcSubjectMismatchError extends Error {
-  constructor() {
-    super('UserInfo subject does not match the authenticated session');
-    Object.setPrototypeOf(this, OidcSubjectMismatchError.prototype);
+export class OidcSignInRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, OidcSignInRequiredError.prototype);
   }
 }
 
-export async function invalidateMismatchedSession(req: Request, res: Response): Promise<void> {
+export async function invalidateUnverifiedSession(req: Request, res: Response): Promise<void> {
   res.set('Cache-Control', 'private, no-store');
   res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true });
   res.clearCookie(getConfigValue(COOKIE_ROLES), { httpOnly: true });
@@ -37,24 +37,25 @@ export async function invalidateMismatchedSession(req: Request, res: Response): 
 
 export function setRolesCookie(res: Response, roles: string[]): void {
   res.cookie(getConfigValue(COOKIE_ROLES), roles, { httpOnly: true });
+  res.locals.rolesCookieSet = true;
 }
 
 export async function refreshSessionRoles(user: SessionRoleUser): Promise<void> {
+  // The Passport profile retains the sign-in subject after the token set is replaced.
+  const expectedSubject = user.userinfo.sub;
+  if (typeof expectedSubject !== 'string' || !expectedSubject.trim()) {
+    throw new OidcSignInRequiredError('The authenticated session has no OIDC subject');
+  }
+
   const client = oidc.getClient();
   const token = user.tokenset?.accessToken;
   if (!client || !token) {
     throw new Error('Unable to load roles without an OIDC client and access token');
   }
 
-  // The Passport profile retains the sign-in subject after the token set is replaced.
-  const expectedSubject = user.userinfo.sub;
-  if (typeof expectedSubject !== 'string' || !expectedSubject.trim()) {
-    throw new Error('The authenticated session has no OIDC subject');
-  }
-
   const { roles, sub } = await client.userinfo(token);
   if (sub !== expectedSubject) {
-    throw new OidcSubjectMismatchError();
+    throw new OidcSignInRequiredError('UserInfo subject does not match the authenticated session');
   }
   if (!Array.isArray(roles) || roles.some((role) => typeof role !== 'string')) {
     throw new Error('IDAM UserInfo did not contain valid roles');

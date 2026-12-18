@@ -245,25 +245,15 @@ describe('application', () => {
   });
 
   describe('authentication options', () => {
-    it('should configure authentication options correctly', () => {
+    it('should mount the API router', () => {
       process.env.NODE_CONFIG_ENV = 'test';
 
       const application = require('./application');
 
       expect(application.app).to.exist;
 
-      // Verify authentication middleware is attached
-      const middlewares = getRouterStack(application.app);
-      const hasAttachMiddleware = middlewares.some((layer) =>
-        layer.name === 'attachMiddleware' ||
-        (layer.handle && layer.handle.name === 'attach')
-      );
-
-      // The auth attachment happens but we can verify the app has middleware configured
-      expect(middlewares.length).to.be.greaterThan(0);
-
-      // Verify that authentication-related routes are accessible
-      expect(hasAttachMiddleware).to.be.true;
+      const apiRouter = require('./routes').default;
+      expect(getRouterStack(application.app).some((layer) => layer.handle === apiRouter)).to.be.true;
     });
 
     it('should construct correct URLs from configuration', () => {
