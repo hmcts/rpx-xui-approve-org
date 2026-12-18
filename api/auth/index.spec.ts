@@ -1,5 +1,5 @@
 import csrf from '@dr.pogodin/csurf';
-import { AUTH, fileStore, http as sdkHttp, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
+import { AUTH, AuthOptions, fileStore, http as sdkHttp, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
 import * as cookieParser from 'cookie-parser';
 import * as express from 'express';
 import * as session from 'express-session';
@@ -14,7 +14,7 @@ import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
 import { attach } from './index';
-import { guardPendingLogout } from './logout';
+import { createOidcLogout, guardPendingLogout } from './logout';
 import type { SessionRoleUser } from './session-roles';
 import * as appInsights from '../lib/appInsights';
 import * as log4jui from '../lib/log4jui';
@@ -409,7 +409,7 @@ describe('auth/index', () => {
         sinon.stub(strategy, 'deserializeUser');
         sinon.stub(strategy, 'initializePassport');
         sinon.stub(strategy, 'initializeSession');
-        app.use(strategy.configure({
+        const authOptions: AuthOptions = {
           authorizationURL: 'https://idam.example.test/authorize',
           tokenURL: 'https://idam.example.test/token',
           clientID: 'ao-fixture',
@@ -424,7 +424,9 @@ describe('auth/index', () => {
           ssoLogoutURL: 'https://idam.example.test/endSession',
           useRoutes: true,
           useCSRF: true
-        }));
+        };
+        strategy.logout = createOidcLogout(strategy, authOptions);
+        app.use(strategy.configure(authOptions));
         app.use('/api', csrf(), routes);
         app.post('/api/fixture/csrf', (_req, res) => res.sendStatus(204));
         server = app.listen(0, '127.0.0.1');
@@ -688,7 +690,7 @@ describe('auth/index', () => {
         await expectSessionDeleted();
       });
 
-      async function expectLocalLogout(query: string, redirect: boolean): Promise<void> {
+      async function expectLocalLogout(query: string, redirect: boolean, expectedRevocations: number = 0): Promise<void> {
         const response = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}${query}`, options);
 
         if (redirect) {
@@ -698,18 +700,23 @@ describe('auth/index', () => {
           expect(response.status).to.equal(200);
           expect(await response.json()).to.deep.equal({ message: 'You have been logged out!' });
         }
-        expect(response.headers.getSetCookie()).to.have.length(2);
-        expect(response.headers.get('set-cookie')).to.include('ao-webapp=;');
-        expect(response.headers.get('set-cookie')).to.include('roles=;');
-        expect(revokeToken).not.to.have.been.called;
-        const authResponse = await fetch(`${baseUrl}${AUTH.ROUTE.DEFAULT_AUTH_ROUTE}`, options);
-        expect(await authResponse.json()).to.equal(false);
+        for (const name of ['ao-webapp', 'roles']) {
+          const clearedCookie = response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${name}=;`));
+          expect(clearedCookie).to.include('Expires=Thu, 01 Jan 1970');
+        }
+        expect(revokeToken).to.have.callCount(expectedRevocations);
+        await expectSessionDeleted();
       }
 
       const logoutModes = [
         { name: 'JSON', query: '?noredirect=true', redirect: false },
         { name: 'redirect', query: '', redirect: true }
       ];
+      const revocationFailures = [
+        { token: 'access', failedCall: 0 },
+        { token: 'refresh', failedCall: 1 }
+      ];
+
       for (const mode of logoutModes) {
         it(`should complete ${mode.name} logout if UserInfo fails during refresh`, async () => {
           userinfo.rejects(new Error('IDAM unavailable'));
@@ -753,6 +760,16 @@ describe('auth/index', () => {
           ]);
           await expectSessionDeleted();
         });
+
+        for (const { token, failedCall } of revocationFailures) {
+          it(`should complete ${mode.name} logout if IDAM cannot revoke the ${token} token after verification recovers`, async () => {
+            await leaveSessionPending();
+            userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+            revokeToken.onCall(failedCall).rejects(new Error('IDAM revocation unavailable'));
+
+            await expectLocalLogout(mode.query, mode.redirect, 2);
+          });
+        }
 
         it(`should complete ${mode.name} logout if UserInfo returns a different subject`, async () => {
           userinfo.resolves({ sub: 'another-user', roles: ['prd-admin'] });

@@ -1,7 +1,11 @@
-import { AUTH, oidc } from '@hmcts/rpx-xui-node-lib';
+import { AUTH, AuthOptions, http as sdkHttp, oidc } from '@hmcts/rpx-xui-node-lib';
 import { Request, Response } from 'express';
+import { format } from 'node:url';
+import { getLogger } from '../lib/log4jui';
 import { clearLocalSession, refreshSessionRoles, SessionRoleUser } from './session-roles';
 import { saveCurrentRoleSession, trackRoleSession } from './session-write';
+
+const logger = getLogger('auth/logout');
 
 type PassportSession = Request['session'] & { passport?: { user?: SessionRoleUser } };
 
@@ -10,14 +14,60 @@ export function isLogoutRequest(req: Request): boolean {
     && req.path.replace(/\/$/, '').toLowerCase() === AUTH.ROUTE.LOGOUT;
 }
 
-export async function logoutLocally(req: Request, res: Response): Promise<void> {
-  await clearLocalSession(req, res);
-
+function sendLogoutResponse(req: Request, res: Response, redirect = '/signed-out'): void {
   if (req.query.noredirect) {
     res.status(200).send({ message: 'You have been logged out!' });
   } else {
-    res.redirect('/signed-out');
+    res.redirect(redirect);
   }
+}
+
+export async function logoutLocally(req: Request, res: Response): Promise<void> {
+  await clearLocalSession(req, res);
+  sendLogoutResponse(req, res);
+}
+
+export function createOidcLogout(
+  strategy: Pick<typeof oidc, 'getAuthorization' | 'getSSOLogoutUrl' | 'urlFromToken'>,
+  options: Pick<AuthOptions, 'clientID' | 'clientSecret' | 'logoutURL'>
+): typeof oidc.logout {
+  return async (req, res, next) => {
+    const user = (req.session as PassportSession)?.passport?.user;
+    const tokens = user?.rolesNeedRefresh ? undefined : user?.tokenset;
+
+    try {
+      await clearLocalSession(req, res);
+    } catch (error) {
+      return next(error);
+    }
+
+    if (!tokens?.accessToken) {
+      return sendLogoutResponse(req, res);
+    }
+
+    const authorization = strategy.getAuthorization(options.clientID, options.clientSecret);
+    let allRevoked = true;
+    for (const token of [tokens.accessToken, tokens.refreshToken]) {
+      if (token) {
+        try {
+          await sdkHttp.delete(strategy.urlFromToken(options.logoutURL, token), { headers: { Authorization: authorization } });
+        } catch {
+          allRevoked = false;
+        }
+      }
+    }
+
+    if (!allRevoked) {
+      logger.warn('Could not revoke all IDAM tokens during logout');
+      return sendLogoutResponse(req, res);
+    }
+
+    if (req.query.noredirect) {
+      return sendLogoutResponse(req, res);
+    }
+    const aoUrl = format({ protocol: req.protocol, host: req.get('host') });
+    sendLogoutResponse(req, res, strategy.getSSOLogoutUrl(aoUrl, tokens.idToken) ?? AUTH.ROUTE.LOGIN);
+  };
 }
 
 export function guardPendingLogout(keepAlive: typeof oidc.keepAliveHandler): typeof oidc.keepAliveHandler {

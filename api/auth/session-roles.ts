@@ -6,7 +6,7 @@ import { COOKIE_ROLES } from '../configuration/references';
 
 export interface SessionRoleUser {
   rolesNeedRefresh?: boolean;
-  tokenset?: { accessToken?: string };
+  tokenset?: { accessToken?: string; refreshToken?: string; idToken?: string };
   userinfo: { roles: string[]; sub?: string };
 }
 

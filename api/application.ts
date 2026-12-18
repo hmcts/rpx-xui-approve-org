@@ -7,7 +7,7 @@ import helmet from 'helmet';
 import * as path from 'path';
 import * as healthcheck from '@hmcts/nodejs-healthcheck';
 import { AuthOptions, csp, oidc, SECURITY_POLICY, SESSION, xuiNode } from '@hmcts/rpx-xui-node-lib';
-import { guardedOidcKeepAlive } from './auth/logout';
+import { createOidcLogout, guardedOidcKeepAlive } from './auth/logout';
 import { environmentCheckText, getConfigValue, getEnvironment, showFeature } from './configuration';
 import { ERROR_NODE_CONFIG_ENV, SESSION_COOKIE_NAME } from './configuration/constants';
 import {
@@ -225,6 +225,7 @@ nodeLibOptions.auth[type] = options;
 if (type === 'oidc') {
   // The library mounts keepalive before its logout route.
   oidc.keepAliveHandler = guardedOidcKeepAlive;
+  oidc.logout = createOidcLogout(oidc, options);
 }
 
 app.use(bodyParser.json({ limit: '5mb' }));
