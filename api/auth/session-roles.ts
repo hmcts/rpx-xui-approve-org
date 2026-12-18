@@ -29,7 +29,10 @@ export function clearLocalSession(req: Request, res: Response): Promise<void> {
 
 export async function invalidateUnverifiedSession(req: Request, res: Response): Promise<void> {
   await clearLocalSession(req, res);
+  sendSignInRequired(req, res);
+}
 
+export function sendSignInRequired(req: Request, res: Response): void {
   if (req.path === AUTH.ROUTE.DEFAULT_AUTH_ROUTE || req.path === AUTH.ROUTE.KEEPALIVE_ROUTE) {
     res.send(false);
   } else if (req.headers?.['sec-fetch-dest'] === 'document') {

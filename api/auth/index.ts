@@ -10,9 +10,11 @@ import {
   invalidateUnverifiedSession,
   OidcSignInRequiredError,
   refreshSessionRoles,
+  sendSignInRequired,
   SessionRoleUser,
   setRolesCookie
 } from './session-roles';
+import { saveCurrentRoleSession } from './session-write';
 
 // once both todo's below are complete, we can remove this file
 const logger = log4jui.getLogger('auth');
@@ -27,6 +29,26 @@ interface AccessDeniedDetails {
   };
 }
 
+async function commitRoleSession(req: EnhancedRequest, res: Response): Promise<boolean> {
+  const result = await saveCurrentRoleSession(req);
+  if (result === 'saved') {
+    return true;
+  }
+
+  if (isLogoutRequest(req)) {
+    await logoutLocally(req, res);
+  } else {
+    delete req.session;
+    res.set('Cache-Control', 'private, no-store');
+    if (result === 'ended') {
+      sendSignInRequired(req, res);
+    } else {
+      res.status(503).send('Could not load user roles');
+    }
+  }
+  return false;
+}
+
 const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction) => {
   const user: SessionRoleUser = req.session.passport.user;
 
@@ -37,7 +59,10 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
 
   user.rolesNeedRefresh = true;
   user.userinfo.roles = [];
-  const continueRequest = () => {
+  const continueRequest = async () => {
+    if (!await commitRoleSession(req, res)) {
+      return;
+    }
     setRolesCookie(res, user.userinfo.roles);
     next();
   };
@@ -52,7 +77,7 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
       return invalidateUnverifiedSession(req, res);
     }
     // Protected routes check the pending flag before attaching a downstream client.
-    continueRequest();
+    return continueRequest();
   }).catch(next);
 };
 
@@ -110,6 +135,10 @@ export async function attach(req: EnhancedRequest, res: express.Response, next: 
     if (user.rolesNeedRefresh) {
       res.set('Cache-Control', 'private, no-store');
       return res.status(503).send('Could not load user roles');
+    }
+
+    if (!await commitRoleSession(req, res)) {
+      return;
     }
 
     // Replace the role header that the node library populated from the pending session.

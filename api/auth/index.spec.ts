@@ -237,6 +237,7 @@ describe('auth/index', () => {
 
     it('should fetch current OIDC roles and update the cookie before continuing a refresh request', async () => {
       userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+      sinon.stub(require('./session-write'), 'saveCurrentRoleSession').resolves('saved');
       const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
       const res = createMockResponse();
       const next = createMockNextFunction();
@@ -309,6 +310,7 @@ describe('auth/index', () => {
 
     it('should keep the session retryable when UserInfo is temporarily unavailable', async () => {
       userinfo.rejects(new Error('IDAM unavailable'));
+      sinon.stub(require('./session-write'), 'saveCurrentRoleSession').resolves('saved');
       const user = await createOidcSessionUser(['prd-admin']);
       const destroy = sinon.stub();
       const res = createMockResponse();
@@ -343,6 +345,8 @@ describe('auth/index', () => {
 
     describe('OIDC refresh routes', () => {
       let server: Server;
+      let store: session.MemoryStore;
+      let sessionId: string;
       let baseUrl: string;
       let options: RequestInit;
       let refresh: sinon.SinonStub;
@@ -371,13 +375,15 @@ describe('auth/index', () => {
         const passport = new Passport();
         passport.serializeUser((profile, done) => done(null, profile));
         passport.deserializeUser((profile: Express.User, done) => done(null, profile));
-        app.use(session({ name: 'ao-webapp', secret: 'refresh-verification-fixture', resave: false, saveUninitialized: false }));
+        store = new session.MemoryStore();
+        app.use(session({ store, name: 'ao-webapp', secret: 'refresh-verification-fixture', resave: false, saveUninitialized: false }));
         app.use(passport.initialize(), passport.session());
         app.post('/fixture/session', (req, res, next) => {
           req.logIn(user, (error) => {
             if (error) {
               return next(error);
             }
+            sessionId = req.sessionID;
             res.sendStatus(204);
           });
         });
@@ -417,6 +423,15 @@ describe('auth/index', () => {
         await server?.[Symbol.asyncDispose]();
       });
 
+      async function expectSessionDeleted(): Promise<void> {
+        const storedSession = await new Promise((resolve, reject) => {
+          store.get(sessionId, (error, data) => error ? reject(error) : resolve(data));
+        });
+        expect(storedSession).not.to.exist;
+        const authResponse = await fetch(`${baseUrl}${AUTH.ROUTE.DEFAULT_AUTH_ROUTE}`, options);
+        expect(await authResponse.json()).to.equal(false);
+      }
+
       it('should keep the replacement bearer from protected handlers until UserInfo verifies it', async () => {
         userinfo.onFirstCall().rejects(new Error('IDAM unavailable'));
         userinfo.onSecondCall().rejects(new Error('IDAM unavailable'));
@@ -447,6 +462,74 @@ describe('auth/index', () => {
           'user-roles': 'prd-admin'
         });
         expect(mockAxiosInstance.get).to.have.been.calledOnce;
+      });
+
+      for (const retry of [false, true]) {
+        it(`should keep the session deleted when logout finishes during ${retry ? 'a retry' : 'the initial role lookup'}`, async () => {
+          if (retry) {
+            userinfo.rejects(new Error('IDAM unavailable'));
+            const pending = await fetch(`${baseUrl}/api/user/details`, options);
+            expect(pending.status).to.equal(503);
+            userinfo.resetHistory();
+          }
+
+          const profile = { sub: 'user-1', roles: ['prd-admin'] };
+          let releaseUserInfo: (value: typeof profile) => void;
+          const response = new Promise<typeof profile>((resolve) => {
+            releaseUserInfo = resolve;
+          });
+          const lookupStarted = new Promise<void>((resolve) => {
+            userinfo.onFirstCall().callsFake(() => {
+              resolve();
+              return response;
+            });
+          });
+          userinfo.resolves(profile);
+
+          const protectedRequest = fetch(`${baseUrl}/api/organisations`, options);
+          await lookupStarted;
+          try {
+            const logoutResponse = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}?noredirect=true`, options);
+            expect(logoutResponse.status).to.equal(200);
+            expect(await logoutResponse.json()).to.deep.equal({ message: 'You have been logged out!' });
+          } finally {
+            releaseUserInfo(profile);
+          }
+
+          const protectedResponse = await protectedRequest;
+          await expectSessionDeleted();
+          expect(protectedResponse.status).to.equal(401);
+          expect(protectedResponse.headers.has('set-cookie')).to.equal(false);
+          expect(httpStub).not.to.have.been.called;
+        });
+      }
+
+      it('should skip a later session save if logout completes after role verification', async () => {
+        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+        const organisations = { data: { organisations: [] } };
+        let finishDownstream: (value: typeof organisations) => void;
+        const downstreamResponse = new Promise<typeof organisations>((resolve) => {
+          finishDownstream = resolve;
+        });
+        const downstreamStarted = new Promise<void>((resolve) => {
+          mockAxiosInstance.get.callsFake(() => {
+            resolve();
+            return downstreamResponse;
+          });
+        });
+
+        const protectedRequest = fetch(`${baseUrl}/api/organisations`, options);
+        await downstreamStarted;
+        try {
+          const logoutResponse = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}?noredirect=true`, options);
+          expect(logoutResponse.status).to.equal(200);
+          httpStub.firstCall.args[0].session.csrfSecret = 'updated-csrf-secret';
+        } finally {
+          finishDownstream(organisations);
+        }
+
+        expect((await protectedRequest).status).to.equal(200);
+        await expectSessionDeleted();
       });
 
       async function expectLocalLogout(query: string, redirect: boolean): Promise<void> {
