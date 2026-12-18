@@ -61,34 +61,78 @@ export function setRolesCookie(res: Response, roles: string[]): void {
 export function queueRolesCookie(req: Request, res: Response, roles: string[]): void {
   const sessionIsCurrent = createRoleSessionCheck(req);
   const sessionId = req.sessionID;
-  const end = res.end;
-  let ending = false;
+  const { end, flushHeaders, write, writeHead } = res;
+  const pending: (() => void)[] = [];
+  let ready = false;
+  let endQueued = false;
+  let streamPaused = false;
   res.locals.rolesCookieSet = true;
 
-  // Verify the session before Express commits the response headers.
-  res.end = (...args: unknown[]) => {
-    if (ending) {
-      return res;
-    }
-    if (res.headersSent) {
-      return Reflect.apply(end, res, args);
+  function deferUntilSessionChecked(send: () => void): boolean {
+    if (ready || res.headersSent) {
+      return false;
     }
 
-    ending = true;
-    const deadline = AbortSignal.timeout(ROLES_COOKIE_SESSION_CHECK_TIMEOUT_MS);
-    void awaitWithDeadline(sessionIsCurrent(), deadline).catch(() => false).then((current) => {
-      if (res.destroyed) {
-        return;
-      }
-      if (current && !res.headersSent) {
-        setRolesCookie(res, roles);
-      } else if (!current && req.sessionID === sessionId) {
-        // Do not let Express save or touch a session whose state could not be confirmed.
-        delete req.session;
-      }
-      Reflect.apply(end, res, args);
-    }).catch((error) => res.destroy(error));
-    return res;
+    pending.push(send);
+    if (pending.length === 1) {
+      const deadline = AbortSignal.timeout(ROLES_COOKIE_SESSION_CHECK_TIMEOUT_MS);
+      void awaitWithDeadline(sessionIsCurrent(), deadline).catch(() => false).then((current) => {
+        ready = true;
+        const operations = pending.splice(0);
+        if (res.destroyed) {
+          return;
+        }
+        if (current && !res.headersSent) {
+          res.set('Cache-Control', 'private, no-store');
+          setRolesCookie(res, roles);
+        } else if (!current && req.sessionID === sessionId) {
+          // Do not let Express save or touch a session whose state could not be confirmed.
+          delete req.session;
+        }
+
+        for (const operation of operations) {
+          operation();
+        }
+        // Resume a source paused by the session check unless the socket still needs to drain.
+        if (streamPaused && !endQueued && !res.writableNeedDrain && !res.writableEnded && !res.destroyed) {
+          res.emit('drain');
+        }
+      }).catch((error) => res.destroy(error));
+    }
+    return true;
+  }
+
+  res.write = (...args: unknown[]) => {
+    const send = () => Reflect.apply(write, res, args);
+    if (deferUntilSessionChecked(send)) {
+      streamPaused = true;
+      return false;
+    }
+    return send();
+  };
+
+  res.end = (...args: unknown[]) => {
+    if (endQueued) {
+      return res;
+    }
+    const send = () => Reflect.apply(end, res, args);
+    if (deferUntilSessionChecked(send)) {
+      endQueued = true;
+      return res;
+    }
+    return send();
+  };
+
+  res.writeHead = (...args: unknown[]) => {
+    const send = () => Reflect.apply(writeHead, res, args);
+    return deferUntilSessionChecked(send) ? res : send();
+  };
+
+  res.flushHeaders = () => {
+    const send = () => flushHeaders.call(res);
+    if (!deferUntilSessionChecked(send)) {
+      send();
+    }
   };
 }
 

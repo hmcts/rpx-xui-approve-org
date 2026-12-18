@@ -4,7 +4,7 @@ import * as cookieParser from 'cookie-parser';
 import * as express from 'express';
 import * as session from 'express-session';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -383,6 +383,8 @@ describe('auth/index', () => {
       let options: RequestInit;
       let refresh: sinon.SinonStub;
       let revokeToken: sinon.SinonStub;
+      let loadAsset: sinon.SinonStub;
+      const assetBody = 'const refreshFixture = true;\n'.repeat(4000);
 
       beforeEach(async () => {
         refresh = sinon.stub().resolves({
@@ -456,6 +458,20 @@ describe('auth/index', () => {
         app.use(strategy.configure(authOptions));
         app.use('/api', csrf(), routes);
         app.post('/api/fixture/csrf', (_req, res) => res.sendStatus(204));
+        loadAsset = sinon.stub().resolves();
+        app.use('/fixture-assets', async (_req, _res, next) => {
+          await loadAsset();
+          next();
+        }, express.static(join(sessionDirectory, 'assets')));
+        app.get('/fixture/stream/:headers', (req, res) => {
+          if (req.params.headers === 'flushHeaders') {
+            res.flushHeaders();
+          } else {
+            res.writeHead(200);
+          }
+          res.write('first chunk');
+          res.end(' and last chunk');
+        });
         server = app.listen(0, '127.0.0.1');
         await once(server, 'listening');
         baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -468,7 +484,7 @@ describe('auth/index', () => {
       afterEach(async () => {
         await server?.[Symbol.asyncDispose]();
         if (sessionDirectory) {
-          await rm(sessionDirectory, { recursive: true, force: true });
+          await rm(sessionDirectory, { recursive: true, force: true, maxRetries: 3 });
         }
       });
 
@@ -753,6 +769,82 @@ describe('auth/index', () => {
           await expectSessionDeleted();
         });
       }
+
+      function streamedRequestOptions() {
+        const headers = new Headers(options.headers);
+        headers.set('connection', 'close');
+        return { ...options, headers };
+      }
+
+      async function createAsset(): Promise<void> {
+        const directory = join(sessionDirectory, 'assets');
+        await mkdir(directory);
+        await writeFile(join(directory, 'refresh.js'), assetBody);
+      }
+
+      it('should replace the configured roles cookie on the first streamed asset after token expiry', async () => {
+        await createAsset();
+        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+        const cookieName = 'configured-roles';
+        configMock.getConfigValue.withArgs('cookies.roles').returns(cookieName);
+        const assetOptions = streamedRequestOptions();
+        assetOptions.headers.set('cookie', `${assetOptions.headers.get('cookie')}; ${cookieName}=legacy-roles`);
+
+        const response = await fetch(`${baseUrl}/fixture-assets/refresh.js`, assetOptions);
+
+        expect(response.status).to.equal(200);
+        expect(await response.text()).to.equal(assetBody);
+        const cookie = response.headers.getSetCookie().find((header) => header.startsWith(`${cookieName}=`));
+        expect(cookie).to.be.a('string');
+        const [value, ...attributes] = cookie.split('; ');
+        expect(decodeURIComponent(value)).to.equal(`${cookieName}=j:["prd-admin"]`);
+        expect(attributes).to.include.members(['Path=/', 'HttpOnly']);
+        expect(response.headers.get('cache-control')).to.equal('private, no-store');
+        expect(refresh).to.have.been.calledOnce;
+      });
+
+      for (const method of ['flushHeaders', 'writeHead']) {
+        it(`should set the roles cookie when a stream uses ${method} to commit headers`, async () => {
+          userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+
+          const response = await fetch(`${baseUrl}/fixture/stream/${method}`, streamedRequestOptions());
+
+          expect(await response.text()).to.equal('first chunk and last chunk');
+          expect(response.headers.getSetCookie().find((cookie) => cookie.startsWith('roles='))).to.match(/; HttpOnly$/);
+        });
+      }
+
+      it('should leave the roles cookie cleared when a streamed asset starts after logout', async () => {
+        await createAsset();
+        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+        let releaseAsset: () => void;
+        const waitForLogout = new Promise<void>((resolve) => {
+          releaseAsset = resolve;
+        });
+        const assetStarted = new Promise<void>((resolve) => {
+          loadAsset.callsFake(() => {
+            resolve();
+            return waitForLogout;
+          });
+        });
+
+        const request = fetch(`${baseUrl}/fixture-assets/refresh.js`, streamedRequestOptions());
+        await assetStarted;
+        try {
+          const logout = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}?noredirect=true`, options);
+          expect(logout.status).to.equal(200);
+          expect(await logout.json()).to.deep.equal({ message: 'You have been logged out!' });
+          expect(logout.headers.getSetCookie().some((cookie) => cookie.startsWith('roles=;'))).to.equal(true);
+        } finally {
+          releaseAsset();
+        }
+
+        const response = await request;
+        expect(response.status).to.equal(200);
+        expect(await response.text()).to.equal(assetBody);
+        expect(response.headers.getSetCookie().some((cookie) => cookie.startsWith('roles='))).to.equal(false);
+        await expectSessionDeleted();
+      });
 
       it('should finish the response without a roles cookie if the final session check stalls', async () => {
         await leaveSessionPending();
