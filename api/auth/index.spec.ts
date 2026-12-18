@@ -719,15 +719,39 @@ describe('auth/index', () => {
           expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
         });
 
-        it(`should complete ${mode.name} logout when a previous request left verification pending`, async () => {
+        it(`should complete ${mode.name} logout locally if UserInfo is still unavailable`, async () => {
+          await leaveSessionPending();
           userinfo.rejects(new Error('IDAM unavailable'));
-          const failure = await fetch(`${baseUrl}/api/organisations`, options);
-          expect(failure.status).to.equal(503);
 
           await expectLocalLogout(mode.query, mode.redirect);
 
-          expect(userinfo).to.have.been.calledOnce;
+          expect(userinfo).to.have.been.calledTwice;
           expect(refresh).to.have.been.calledOnce;
+        });
+
+        it(`should complete ${mode.name} IDAM logout after pending verification recovers`, async () => {
+          await leaveSessionPending();
+          userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+
+          const response = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}${mode.query}`, options);
+
+          if (mode.redirect) {
+            expect(response.status).to.equal(302);
+            const redirect = new URL(response.headers.get('location'));
+            expect(`${redirect.origin}${redirect.pathname}`).to.equal('https://idam.example.test/endSession');
+            expect(redirect.searchParams.get('id_token_hint')).to.equal('refreshed-id-token');
+          } else {
+            expect(response.status).to.equal(200);
+            expect(await response.json()).to.deep.equal({ message: 'You have been logged out!' });
+          }
+          expect(userinfo).to.have.been.calledTwice;
+          expect(userinfo.secondCall.args).to.deep.equal(['refreshed-token']);
+          expect(refresh).to.have.been.calledOnce;
+          expect(revokeToken.getCalls().map(({ args }) => args[0])).to.deep.equal([
+            'https://idam.example.test/session/refreshed-token',
+            'https://idam.example.test/session/refreshed-refresh-token'
+          ]);
+          await expectSessionDeleted();
         });
 
         it(`should complete ${mode.name} logout if UserInfo returns a different subject`, async () => {
@@ -738,6 +762,27 @@ describe('auth/index', () => {
           expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
         });
       }
+
+      it('should stay signed out if another logout finishes while pending verification recovers', async () => {
+        await leaveSessionPending();
+        const lookup = pauseUserInfo(['prd-admin']);
+        userinfo.onSecondCall().callsFake(lookup.lookup);
+        userinfo.onThirdCall().rejects(new Error('IDAM unavailable'));
+
+        const waitingLogout = fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}?noredirect=true`, options);
+        await lookup.started;
+        try {
+          await expectLocalLogout('?noredirect=true', false);
+        } finally {
+          lookup.release();
+        }
+
+        const response = await waitingLogout;
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.deep.equal({ message: 'You have been logged out!' });
+        expect(revokeToken).not.to.have.been.called;
+        await expectSessionDeleted();
+      });
 
       it('should revoke the refreshed tokens and use SSO logout after verifying the subject', async () => {
         userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });

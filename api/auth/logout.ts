@@ -1,7 +1,7 @@
 import { AUTH, oidc } from '@hmcts/rpx-xui-node-lib';
 import { Request, Response } from 'express';
-import { clearLocalSession, SessionRoleUser } from './session-roles';
-import { trackRoleSession } from './session-write';
+import { clearLocalSession, refreshSessionRoles, SessionRoleUser } from './session-roles';
+import { saveCurrentRoleSession, trackRoleSession } from './session-write';
 
 type PassportSession = Request['session'] & { passport?: { user?: SessionRoleUser } };
 
@@ -26,7 +26,12 @@ export function guardPendingLogout(keepAlive: typeof oidc.keepAliveHandler): typ
     if (isLogoutRequest(req)) {
       const user = (req.session as PassportSession)?.passport?.user;
       if (user?.rolesNeedRefresh) {
-        return logoutLocally(req, res).catch(next);
+        return refreshSessionRoles(user).then(async () => {
+          if (await saveCurrentRoleSession(req) === 'saved') {
+            return next();
+          }
+          return logoutLocally(req, res);
+        }, () => logoutLocally(req, res)).catch(next);
       }
     }
     return keepAlive(req, res, next);
