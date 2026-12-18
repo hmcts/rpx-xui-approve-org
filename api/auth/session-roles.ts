@@ -24,7 +24,13 @@ export function clearLocalSession(req: Request, res: Response): Promise<void> {
   res.clearCookie(getConfigValue(COOKIE_ROLES), { httpOnly: true });
 
   return new Promise<void>((resolve, reject) => {
-    req.session.destroy((error) => error ? reject(error) : resolve());
+    const complete = (error?: unknown) => error ? reject(error) : resolve();
+    if (req.session) {
+      req.session.destroy(complete);
+    } else {
+      // A failed conditional write detaches the session from Express and retains its ID.
+      req.sessionStore.destroy(req.sessionID, complete);
+    }
   });
 }
 

@@ -1,5 +1,5 @@
 import csrf from '@dr.pogodin/csurf';
-import { AUTH, AuthOptions, fileStore, http as sdkHttp, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
+import { AUTH, AuthOptions, fileStore, http as sdkHttp, oidc, redisStore, xuiNode } from '@hmcts/rpx-xui-node-lib';
 import * as cookieParser from 'cookie-parser';
 import * as express from 'express';
 import * as session from 'express-session';
@@ -353,6 +353,7 @@ describe('auth/index', () => {
     describe('OIDC refresh routes', () => {
       let server: Server;
       let store: session.Store;
+      let setSession: sinon.SinonStub;
       let sessionDirectory: string;
       let sessionId: string;
       let baseUrl: string;
@@ -392,6 +393,8 @@ describe('auth/index', () => {
           cookie: { httpOnly: true, secure: false, maxAge: 1800000 }
         };
         store = fileStore.getStore({ ...sessionOptions, fileStoreOptions: { filePath: sessionDirectory } });
+        const set = store.set.bind(store);
+        setSession = sinon.stub(store, 'set').callsFake(set);
         app.use(cookieParser(sessionOptions.secret));
         app.use(session({ ...sessionOptions, store }));
         app.use(passport.initialize(), passport.session());
@@ -738,6 +741,23 @@ describe('auth/index', () => {
         });
 
         for (const pending of [false, true]) {
+          it(`should complete ${mode.name} logout when the role write fails ${pending ? 'during retry' : 'during refresh'}`, async () => {
+            if (pending) {
+              await leaveSessionPending();
+            }
+            userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+
+            const error = new Error('Role session write rejected');
+            const write = 'client' in store
+              ? sinon.stub((store as ReturnType<typeof redisStore.getStore>).client, 'eval').rejects(error)
+              : setSession.withArgs(sessionId).callsFake((_id, _data, done) => done(error));
+            write.resetHistory();
+
+            await expectLocalLogout(mode.query, mode.redirect);
+
+            expect(write).to.have.been.calledOnce;
+          });
+
           it(`should complete ${mode.name} logout when UserInfo stalls ${pending ? 'during retry' : 'during refresh'}`, async () => {
             if (pending) {
               await leaveSessionPending();

@@ -6,7 +6,7 @@ import { client } from '../lib/appInsights';
 import { http } from '../lib/http';
 import * as log4jui from '../lib/log4jui';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
-import { isLogoutRequest, logoutLocally, refreshLogoutSessionRoles } from './logout';
+import { continueVerifiedLogout, isLogoutRequest, logoutLocally, refreshLogoutSessionRoles } from './logout';
 import {
   invalidateUnverifiedSession,
   OidcSignInRequiredError,
@@ -43,16 +43,12 @@ async function commitRoleSession(req: EnhancedRequest, res: Response, reuseOnly 
     return true;
   }
 
-  if (isLogoutRequest(req)) {
-    await logoutLocally(req, res);
+  delete req.session;
+  res.set('Cache-Control', 'private, no-store');
+  if (result === 'ended') {
+    sendSignInRequired(req, res);
   } else {
-    delete req.session;
-    res.set('Cache-Control', 'private, no-store');
-    if (result === 'ended') {
-      sendSignInRequired(req, res);
-    } else {
-      res.status(503).send('Could not load user roles');
-    }
+    res.status(503).send('Could not load user roles');
   }
   return false;
 }
@@ -67,7 +63,11 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
 
   user.rolesNeedRefresh = true;
   user.userinfo.roles = [];
+  const loggingOut = isLogoutRequest(req);
   const continueRequest = async () => {
+    if (loggingOut) {
+      return continueVerifiedLogout(req, res, next);
+    }
     if (!await commitRoleSession(req, res)) {
       return;
     }
@@ -75,7 +75,6 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
     next();
   };
 
-  const loggingOut = isLogoutRequest(req);
   const roleVerification = loggingOut ? refreshLogoutSessionRoles(user) : refreshSessionRoles(user);
   return roleVerification.then(continueRequest, (error: unknown) => {
     const signInRequired = error instanceof OidcSignInRequiredError;

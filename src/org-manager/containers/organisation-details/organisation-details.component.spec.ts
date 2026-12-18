@@ -1,19 +1,22 @@
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { ExuiCommonLibModule, FeatureToggleService, RoleService, User } from '@hmcts/rpx-xui-common-lib';
+import { EffectsModule } from '@ngrx/effects';
 import { combineReducers, Store, StoreModule } from '@ngrx/store';
 import { CookieModule } from 'ngx-cookie';
 import { RpxTranslationService } from 'rpx-xui-translation';
-import { Observable, of } from 'rxjs';
+import { Observable, of, Subject } from 'rxjs';
 
 import { AppConstants } from '../../../app/app.constants';
+import { LogOutKeepAliveService } from '../../../app/services/keep-alive/keep-alive.service';
 import * as fromRoot from '../../../app/store';
 import { OrganisationVM } from '../../../org-manager/models/organisation';
 import { OrganisationService, PbaAccountDetails, UsersService } from '../../../org-manager/services';
 import { AuthService } from '../../../services/auth/auth.service';
+import { SessionStorageService } from '../../../shared/services/session-storage.service';
 import * as fromOrganisationPendingStore from '../../store';
 import { OrganisationDetailsComponent } from './organisation-details.component';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
@@ -120,6 +123,7 @@ describe('OrganisationDetailsComponent', () => {
         ...fromRoot.reducers,
         orgState: combineReducers(fromOrganisationPendingStore.reducers)
       }),
+      EffectsModule.forRoot([fromRoot.AppEffects]),
       ExuiCommonLibModule,
       RouterTestingModule,
       CookieModule.forRoot(),
@@ -129,6 +133,8 @@ describe('OrganisationDetailsComponent', () => {
       ])],
       providers: [
         OrganisationService, PbaAccountDetails, UsersService,
+        { provide: LogOutKeepAliveService, useValue: {} },
+        { provide: SessionStorageService, useValue: { setItem: () => {} } },
         { provide: AuthService, useValue: jasmine.createSpyObj('AuthService', ['loginRedirect']) },
         { provide: RpxTranslationService, useValue: translationMockService },
         {
@@ -206,6 +212,44 @@ describe('OrganisationDetailsComponent', () => {
     roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
     expect(dispatch).not.toHaveBeenCalledWith(loadUsers);
   });
+
+  for (const userDetailsFailsFirst of [true, false]) {
+    it(`retries User Details once when the 503 arrives ${userDetailsFailsFirst ? 'before' : 'after'} the organisation loads`, fakeAsync(() => {
+      fixture.destroy();
+      roleService.roles = [];
+      const http = TestBed.inject(HttpTestingController);
+      const organisation = new Subject<typeof MOCKED_ORGANISATION>();
+      mockedOrganisationService.getSingleOrganisation.calls.reset();
+      mockedOrganisationService.getSingleOrganisation.and.returnValue(organisation);
+      store.dispatch(new fromRoot.GetUserDetails());
+      const initialUserDetails = http.expectOne('/api/user/details');
+      const failUserDetails = () => initialUserDetails.flush(null, { status: 503, statusText: 'Service Unavailable' });
+
+      if (userDetailsFailsFirst) {
+        failUserDetails();
+      }
+      fixture = TestBed.createComponent(OrganisationDetailsComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+      organisation.next(MOCKED_ORGANISATION);
+      if (!userDetailsFailsFirst) {
+        http.expectNone('/api/user/details');
+        failUserDetails();
+      }
+      flushMicrotasks();
+
+      expect(component.isXuiApproverUserdata).toBeFalse();
+      http.expectOne('/api/user/details').flush({ roles: ['prd-admin', AppConstants.XUI_APPROVAL_ROLE] });
+
+      expect(component.isXuiApproverUserdata).toBeTrue();
+      expect(store.dispatch).toHaveBeenCalledWith(new fromOrganisationPendingStore.LoadOrganisationUsers({
+        orgId: MOCKED_ORGANISATION.organisationIdentifier,
+        pageNo: 0
+      }));
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+      http.expectNone('/api/user/details');
+    }));
+  }
 
   it('returns from Users to the same organisation details', () => {
     component.showUsersTab(true);

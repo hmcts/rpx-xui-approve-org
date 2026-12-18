@@ -1,5 +1,5 @@
 import { AUTH, AuthOptions, http as sdkHttp, oidc } from '@hmcts/rpx-xui-node-lib';
-import { Request, Response } from 'express';
+import { NextFunction, Request, Response } from 'express';
 import { format } from 'node:url';
 import { getLogger } from '../lib/log4jui';
 import { clearLocalSession, refreshSessionRoles, SessionRoleUser } from './session-roles';
@@ -83,18 +83,30 @@ export function refreshLogoutSessionRoles(user: SessionRoleUser): Promise<void> 
   return refreshSessionRoles(user, AbortSignal.timeout(IDAM_USERINFO_TIMEOUT_MS));
 }
 
+export async function continueVerifiedLogout(req: Request, res: Response, next: NextFunction): Promise<void> {
+  let saved = false;
+  try {
+    saved = await saveCurrentRoleSession(req) === 'saved';
+  } catch {
+    logger.warn('Could not save verified roles during logout');
+  }
+
+  if (saved) {
+    return next();
+  }
+  await logoutLocally(req, res);
+}
+
 export function guardPendingLogout(keepAlive: typeof oidc.keepAliveHandler): typeof oidc.keepAliveHandler {
   return (req, res, next) => {
     trackRoleSession(req);
     if (isLogoutRequest(req)) {
       const user = (req.session as PassportSession)?.passport?.user;
       if (user?.rolesNeedRefresh) {
-        return refreshLogoutSessionRoles(user).then(async () => {
-          if (await saveCurrentRoleSession(req) === 'saved') {
-            return next();
-          }
-          return logoutLocally(req, res);
-        }, () => logoutLocally(req, res)).catch(next);
+        return refreshLogoutSessionRoles(user).then(
+          () => continueVerifiedLogout(req, res, next),
+          () => logoutLocally(req, res)
+        ).catch(next);
       }
     }
     return keepAlive(req, res, next);

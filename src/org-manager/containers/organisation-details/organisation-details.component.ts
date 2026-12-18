@@ -2,9 +2,10 @@ import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
 import { Store, select } from '@ngrx/store';
-import { Observable, Subscription, of } from 'rxjs';
-import { map, switchMap, take, tap } from 'rxjs/operators';
+import { asapScheduler, Observable, Subscription, of } from 'rxjs';
+import { filter, map, observeOn, switchMap, take, tap } from 'rxjs/operators';
 import { AppConstants } from '../../../app/app.constants';
+import { GetUserDetails, getAppState } from '../../../app/store';
 import { AppUtils } from '../../../app/utils/app-utils';
 import { UsersService } from '../../../org-manager/services';
 import { LovRefDataModel } from '../../../shared/models/lovRefData.model';
@@ -40,6 +41,7 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   public organisationTypes: LovRefDataModel[];
   private initialiseOrganisationSubscription: Subscription;
   private approvalRoleSubscription: Subscription;
+  private userDetailsRetrySubscription: Subscription;
   private readonly getAllLoadedSubscription: Subscription;
   private readonly getOrganisationDeletableSubscription: Subscription;
   public orgTypeSubscription: Subscription;
@@ -114,6 +116,14 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
       }
 
       if (this.isActiveOrg && this.organisationId) {
+        this.userDetailsRetrySubscription ??= this.store.select(getAppState).pipe(
+          filter(({ loading, userDetails, userDetailsError }) => !loading && (!!userDetails || userDetailsError !== null)),
+          take(1),
+          filter(({ userDetailsError }) => userDetailsError === 'unavailable'),
+          // Dispatch after the failed request has left the effect's exhaustMap.
+          observeOn(asapScheduler)
+        ).subscribe(() => this.store.dispatch(new GetUserDetails()));
+
         try {
           this.getAllUsers(this.organisationId);
           if (this.isXuiApproverUserdata) {
@@ -204,6 +214,7 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
       this.getAllLoadedSubscription.unsubscribe();
     }
     this.approvalRoleSubscription?.unsubscribe();
+    this.userDetailsRetrySubscription?.unsubscribe();
     this.store.dispatch(new fromStore.ShowOrganisationDetailsUserTab({ orgId: this.organisationId, showUserTab: false }));
 
     if (this.getOrganisationDeletableSubscription) {
