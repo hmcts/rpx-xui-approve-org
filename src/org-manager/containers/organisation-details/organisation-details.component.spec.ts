@@ -86,7 +86,6 @@ describe('OrganisationDetailsComponent', () => {
   let store: Store<fromOrganisationPendingStore.OrganisationRootState>;
   let mockedOrganisationService: any;
   let mockedPbaAccountDetails: any;
-  let mockedUserApprovalGuard: any;
   let mockedPBARouter: any;
   let featureToggleServiceMock: any;
   const organisationVM: OrganisationVM = {
@@ -127,7 +126,8 @@ describe('OrganisationDetailsComponent', () => {
         { path: 'pending-organisations', component: MockComponent }
       ])],
       providers: [
-        OrganisationService, PbaAccountDetails, UserApprovalGuard, UsersService,
+        OrganisationService, PbaAccountDetails, UsersService,
+        { provide: UserApprovalGuard, useValue: { isUserApprovalRole: () => of(true) } },
         { provide: RpxTranslationService, useValue: translationMockService },
         {
           provide: ActivatedRoute,
@@ -144,10 +144,8 @@ describe('OrganisationDetailsComponent', () => {
     store = TestBed.inject(Store);
     mockedOrganisationService = TestBed.inject(OrganisationService);
     mockedPbaAccountDetails = TestBed.inject(PbaAccountDetails);
-    mockedUserApprovalGuard = TestBed.inject(UserApprovalGuard);
     mockedPBARouter = TestBed.inject(Router);
     featureToggleServiceMock = TestBed.inject(FeatureToggleService);
-    spyOn(mockedUserApprovalGuard, 'isUserApprovalRole').and.returnValue(of(true));
     spyOn(mockedOrganisationService, 'getSingleOrganisation').and.returnValue(of(MOCKED_ORGANISATION));
     spyOn(mockedOrganisationService, 'getOrganisationUsers').and.returnValue(of(MOCKED_USERS));
     spyOn(mockedOrganisationService, 'getOrganisationDeletableStatus').and.returnValue(of('true'));

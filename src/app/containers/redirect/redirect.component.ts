@@ -1,34 +1,62 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { RoleService } from '@hmcts/rpx-xui-common-lib';
-import { take } from 'rxjs/operators';
+import { Store } from '@ngrx/store';
+import { filter, map, take } from 'rxjs/operators';
+import { AuthService } from '../../../services/auth/auth.service';
+import { GetUserDetails, getAppState, getUserDetailsError, State } from '../../store';
+import { UserDetailsError } from '../../store/reducers/app.reducer';
 
 @Component({
   selector: 'app-redirect',
-  template: '',
+  template: `
+    <main class="govuk-width-container" *ngIf="userDetailsError$ | async as error">
+      <h1 class="govuk-heading-l">
+        {{ error === 'unauthenticated' ? 'Your session has ended' : 'There was a problem loading your account' }}
+      </h1>
+      <button class="govuk-button" type="button" (click)="retry(error)">
+        {{ error === 'unauthenticated' ? 'Sign in again' : 'Try again' }}
+      </button>
+    </main>
+  `,
   standalone: false
 })
 export class RedirectComponent implements OnInit {
-  constructor(private readonly roleService: RoleService,
-            private readonly router: Router
+  public readonly userDetailsError$ = this.store.select(getUserDetailsError);
+
+  constructor(
+    private readonly store: Store<State>,
+    private readonly router: Router,
+    private readonly authService: AuthService,
+    private readonly destroyRef: DestroyRef
   ) {}
 
-  public ngOnInit() {
-    this.roleService.roles$.pipe(take(1)).subscribe((roles) => {
-      const url = this.getRedirectUrl(roles);
-      if (url) {
-        this.router.navigate([url]);
-      }
+  public ngOnInit(): void {
+    this.store.select(getAppState).pipe(
+      map(({ loading, userDetails }) => loading ? null : userDetails),
+      filter((userDetails) => userDetails !== null),
+      take(1),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(({ roles }) => {
+      this.router.navigate([this.getRedirectUrl(roles)]);
     });
   }
 
-  public getRedirectUrl(roles: string[]): string | null {
+  public retry(error: UserDetailsError): void {
+    if (error === 'unauthenticated') {
+      this.authService.loginRedirect();
+      return;
+    }
+    this.store.dispatch(new GetUserDetails());
+  }
+
+  private getRedirectUrl(roles: string[]): string {
     if (roles.includes('prd-admin')) {
       return 'organisation';
     }
     if (roles.includes('cwd-admin')) {
       return 'caseworker-details';
     }
-    return null;
+    return '/not-authorised';
   }
 }

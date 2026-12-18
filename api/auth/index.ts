@@ -1,12 +1,11 @@
 import { AUTH, xuiNode } from '@hmcts/rpx-xui-node-lib';
 import * as express from 'express';
 import { NextFunction, Response } from 'express';
-import { getConfigValue } from '../configuration';
-import { COOKIE_ROLES } from '../configuration/references';
 import { client } from '../lib/appInsights';
 import { http } from '../lib/http';
 import * as log4jui from '../lib/log4jui';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
+import { refreshSessionRoles, SessionRoleUser, setRolesCookie } from './session-roles';
 
 // once both todo's below are complete, we can remove this file
 const logger = log4jui.getLogger('auth');
@@ -22,14 +21,18 @@ interface AccessDeniedDetails {
 }
 
 const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction) => {
-  const { roles } = req.session.passport.user.userinfo;
-
-  res.cookie(getConfigValue(COOKIE_ROLES), roles, { httpOnly: true });
+  const user: SessionRoleUser = req.session.passport.user;
 
   if (!req.isRefresh) {
+    setRolesCookie(res, user.userinfo.roles);
     return res.redirect('/');
   }
-  next();
+
+  user.rolesNeedRefresh = true;
+  user.userinfo.roles = [];
+  return refreshSessionRoles(user).catch(() => {
+    logger.warn('Could not reload roles after refreshing the session');
+  }).then(() => setRolesCookie(res, user.userinfo.roles)).then(() => next(), next);
 };
 
 const getUserRoles = (details?: AccessDeniedDetails): string[] => details?.roles || details?.userinfo?.roles || [];

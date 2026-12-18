@@ -1,3 +1,4 @@
+import { oidc } from '@hmcts/rpx-xui-node-lib';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
@@ -8,7 +9,7 @@ describe('user/index', () => {
   let mockResponse: any;
   let mockLogger: any;
   let configStub: any;
-  let consoleLogStub: any;
+  let userinfo: sinon.SinonStub;
 
   beforeEach(() => {
     mockRequest = {
@@ -23,12 +24,16 @@ describe('user/index', () => {
 
     mockResponse = {
       send: sinon.stub(),
+      set: sinon.stub(),
+      cookie: sinon.stub(),
       status: sinon.stub().returnsThis()
     };
 
     mockLogger = createMockLogger();
     configStub = sinon.stub().returns('1800'); // 30 minutes
-    consoleLogStub = sinon.stub(console, 'log');
+    configStub.withArgs('cookies.roles').returns('configured-roles');
+    userinfo = sinon.stub();
+    sinon.stub(oidc, 'getClient').returns({ userinfo } as unknown as ReturnType<typeof oidc.getClient>);
 
     sinon.stub(require('../lib/log4jui'), 'getLogger').returns(mockLogger);
     sinon.stub(require('../configuration'), 'getConfigValue').callsFake(configStub);
@@ -42,6 +47,7 @@ describe('user/index', () => {
     let router: any;
 
     beforeEach(() => {
+      delete require.cache[require.resolve('../auth/session-roles')];
       delete require.cache[require.resolve('./index')];
       const module = require('./index');
       router = module.router;
@@ -52,7 +58,6 @@ describe('user/index', () => {
       handler(mockRequest, mockResponse);
 
       expect(configStub).to.have.been.calledWith('userTimeoutInSeconds');
-      expect(consoleLogStub).to.have.been.calledWith('getConfigValue(USER_TIMEOUT_IN_SECONDS)', '1800');
 
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData).to.deep.include({
@@ -77,7 +82,7 @@ describe('user/index', () => {
       });
     });
 
-    it('should return the OIDC user email from passport userinfo', () => {
+    it('should return OIDC user details and replace the old roles cookie', () => {
       mockRequest.session = {
         passport: {
           user: {
@@ -95,6 +100,9 @@ describe('user/index', () => {
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData.email).to.equal('oidc-user@example.com');
       expect(sentData.roles).to.deep.equal(['prd-admin']);
+      expect(mockResponse.cookie).to.have.been.calledOnceWith('configured-roles', ['prd-admin'], { httpOnly: true });
+      expect(mockResponse.set).to.have.been.calledWith('Cache-Control', 'private, no-store');
+      expect(userinfo).not.to.have.been.called;
     });
 
     it('should return authenticated roles when legacy session user details are also present', () => {
@@ -107,6 +115,63 @@ describe('user/index', () => {
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData.email).to.equal('test@example.com');
       expect(sentData.roles).to.deep.equal(['prd-admin']);
+    });
+
+    it('should leave the cookie already written by the refresh callback alone', () => {
+      mockRequest.isRefresh = true;
+      mockRequest.session.passport = { user: { userinfo: { roles: ['prd-admin'] } } };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      handler(mockRequest, mockResponse);
+
+      expect(mockResponse.cookie).not.to.have.been.called;
+      expect(JSON.parse(mockResponse.send.firstCall.args[0]).roles).to.deep.equal(['prd-admin']);
+    });
+
+    it('should retry UserInfo on the next request after an unsuccessful refresh', async () => {
+      userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+      const user = {
+        rolesNeedRefresh: true,
+        tokenset: { accessToken: 'refreshed-token' },
+        userinfo: { sub: 'user-1', roles: [] }
+      };
+      mockRequest.session.passport = { user };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      await handler(mockRequest, mockResponse);
+
+      expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
+      expect(user.rolesNeedRefresh).to.be.undefined;
+      expect(JSON.parse(mockResponse.send.firstCall.args[0]).roles).to.deep.equal(['prd-admin']);
+      expect(mockResponse.cookie).to.have.been.calledOnceWith('configured-roles', ['prd-admin'], { httpOnly: true });
+    });
+
+    it('should return a retryable error without fetching UserInfo twice on the same request', async () => {
+      mockRequest.isRefresh = true;
+      mockRequest.session.passport = { user: { rolesNeedRefresh: true, userinfo: { roles: [] } } };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      await handler(mockRequest, mockResponse);
+
+      expect(mockResponse.status).to.have.been.calledOnceWith(503);
+      expect(userinfo).not.to.have.been.called;
+    });
+
+    it('should keep roles invalidated when UserInfo is still unavailable', async () => {
+      userinfo.rejects(new Error('IDAM unavailable'));
+      const user = {
+        rolesNeedRefresh: true,
+        tokenset: { accessToken: 'refreshed-token' },
+        userinfo: { roles: [] }
+      };
+      mockRequest.session.passport = { user };
+
+      const handler = router.stack[0].route.stack[0].handle;
+      await handler(mockRequest, mockResponse);
+
+      expect(user.rolesNeedRefresh).to.be.true;
+      expect(mockResponse.status).to.have.been.calledOnceWith(503);
+      expect(mockResponse.cookie).not.to.have.been.called;
     });
 
     it('should handle JSON stringify error', () => {
@@ -132,14 +197,6 @@ describe('user/index', () => {
 
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData.idleTime).to.equal(3600000); // 3600 * 1000
-    });
-
-    it('should log the user payload', () => {
-      const handler = router.stack[0].route.stack[0].handle;
-      handler(mockRequest, mockResponse);
-
-      expect(consoleLogStub).to.have.been.calledTwice;
-      expect(consoleLogStub.secondCall.args[0]).to.include('test-user-id');
     });
   });
 

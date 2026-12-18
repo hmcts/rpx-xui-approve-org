@@ -1,4 +1,5 @@
 import * as express from 'express';
+import { refreshSessionRoles, setRolesCookie } from '../auth/session-roles';
 import { getConfigValue } from '../configuration';
 import { USER_TIMEOUT_IN_SECONDS } from '../configuration/references';
 import * as log4jui from '../lib/log4jui';
@@ -8,9 +9,22 @@ const logger = log4jui.getLogger('auth');
 export const router = express.Router({ mergeParams: true });
 router.get('/details', handleUserRoute);
 
-function handleUserRoute(req, res) {
-  console.log('getConfigValue(USER_TIMEOUT_IN_SECONDS)', getConfigValue(USER_TIMEOUT_IN_SECONDS));
-  const passportUser = req.session.passport?.user?.userinfo;
+async function handleUserRoute(req, res) {
+  res.set('Cache-Control', 'private, no-store');
+  const user = req.session.passport?.user;
+  if (user?.rolesNeedRefresh) {
+    if (req.isRefresh) {
+      return res.status(503).send('Could not load user roles');
+    }
+    try {
+      await refreshSessionRoles(user);
+    } catch {
+      logger.warn('Could not reload roles for the user-details request');
+      return res.status(503).send('Could not load user roles');
+    }
+  }
+
+  const passportUser = user?.userinfo;
   const sessionUser = req.session.user || passportUser || {};
   const UserDetails = {
     ...sessionUser,
@@ -22,9 +36,11 @@ function handleUserRoute(req, res) {
 
   try {
     const payload = JSON.stringify(UserDetails);
-    console.log(payload);
     if (!objectContainsOnlySafeCharacters(UserDetails)) {
       return res.status(400).send('Invalid user details');
+    }
+    if (!req.isRefresh && Array.isArray(passportUser?.roles)) {
+      setRolesCookie(res, passportUser.roles);
     }
     res.send(payload);
   } catch (error) {

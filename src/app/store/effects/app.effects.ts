@@ -3,8 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RoleService } from '@hmcts/rpx-xui-common-lib';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { of } from 'rxjs';
-import { catchError, map, switchMap } from 'rxjs/operators';
-import { UserInterface } from '../../../models/user.model';
+import { catchError, exhaustMap, map, switchMap, takeUntil, tap } from 'rxjs/operators';
 import { SessionStorageService } from '../../../shared/services/session-storage.service';
 import { LogOutKeepAliveService } from '../../services/keep-alive/keep-alive.service';
 import { UserService } from '../../services/user-service/user.service';
@@ -46,32 +45,33 @@ export class AppEffects {
     })
   ));
 
-  public keepAlive$ = createEffect(() => this.actions$.pipe(
-    ofType(appActions.KEEP_ALIVE),
-    switchMap(() => {
-      return this.logOutService.heartBeat();
+  // User details already goes through the server's keepalive and token refresh middleware.
+  public getUser$ = createEffect(() => this.actions$.pipe(
+    ofType(appActions.GET_USER_DETAILS, appActions.KEEP_ALIVE),
+    exhaustMap(() => this.userService.getUserDetails().pipe(
+      map((userDetails) => {
+        const roles = Array.isArray(userDetails.roles) ? userDetails.roles.filter((role) => typeof role === 'string') : [];
+        this.roleService.roles = roles;
+        return new appActions.GetUserDetailsSuccess({ ...userDetails, roles });
+      }),
+      catchError((error: HttpErrorResponse) => {
+        this.roleService.roles = [];
+        return of(new appActions.GetUserDetailsFailure(error));
+      }),
+      takeUntil(this.actions$.pipe(ofType(appActions.LOGOUT, appActions.SIGNED_OUT_SUCCESS)))
+    ))
+  ));
+
+  public storeUserDetailsForLogging$ = createEffect(() => this.actions$.pipe(
+    ofType<appActions.GetUserDetailsSuccess>(appActions.GET_USER_DETAILS_SUCCESS),
+    tap(({ payload }) => {
+      try {
+        this.sessionStorageService.setItem('userDetails', JSON.stringify(payload));
+      } catch {
+        // Logging context is optional when browser storage is unavailable.
+      }
     })
   ), { dispatch: false });
-
-  public getUser$ = createEffect(() => this.actions$.pipe(
-    ofType(appActions.GET_USER_DETAILS),
-    switchMap(() => {
-      return this.userService.getUserDetails()
-        .pipe(
-          map((userDetails: UserInterface) => {
-            this.roleService.roles = Array.isArray(userDetails.roles)
-              ? userDetails.roles.filter((role) => typeof role === 'string') : [];
-            // EXUI-5080 - Store user details in session storage for log use
-            this.sessionStorageService.setItem('userDetails', JSON.stringify(userDetails));
-            return new appActions.GetUserDetailsSuccess(userDetails);
-          }),
-          catchError((error: HttpErrorResponse) => {
-            this.roleService.roles = [];
-            return of(new appActions.GetUserDetailsFailure(error));
-          })
-        );
-    })
-  ));
 
   public addGlobalErrorEffect$ = createEffect(() => this.actions$.pipe(
     ofType(appActions.APP_ADD_GLOBAL_ERROR),

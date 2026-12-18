@@ -22,6 +22,8 @@ describe('App Effects', () => {
 
   beforeEach(() => {
     mockSessionStorageService.setItem.calls.reset();
+    mockSessionStorageService.setItem.and.stub();
+    mockUserService.getUserDetails.calls.reset();
     TestBed.configureTestingModule({
       imports: [StoreModule.forRoot({})],
       providers: [
@@ -84,18 +86,6 @@ describe('App Effects', () => {
     });
   });
 
-  describe('Keep Alive$', () => {
-    it('should keep alive', () => {
-      const action = new KeepAlive();
-      const completion = new Go({
-        path: ['auth/keepalive']
-      });
-      actions$ = hot('-a', { a: action });
-      cold('-b', { b: completion });
-      expect(effects.keepAlive$).toBeTruthy();
-    });
-  });
-
   describe('get users$', () => {
     const payload = {
       email: 'puisuperuser@mailnesia.com',
@@ -116,8 +106,35 @@ describe('App Effects', () => {
       actions$ = hot('-a', { a: action });
       const expected = cold('-b', { b: completion });
       expect(effects.getUser$).toBeObservable(expected);
-      expect(mockSessionStorageService.setItem).toHaveBeenCalledOnceWith('userDetails', JSON.stringify(payload));
+      expect(mockSessionStorageService.setItem).not.toHaveBeenCalled();
       expect(setRoles).toHaveBeenCalledOnceWith(payload.roles);
+    });
+
+    it('should use the same request for keepalive and overlapping role checks', () => {
+      mockUserService.getUserDetails.and.returnValue(cold('---u|', { u: payload }));
+      actions$ = hot('-ab', { a: new KeepAlive(), b: new GetUserDetails() });
+
+      expect(effects.getUser$).toBeObservable(cold('----u', { u: new GetUserDetailsSuccess(payload) }));
+      expect(mockUserService.getUserDetails).toHaveBeenCalledTimes(1);
+      expect(mockKeepAliveService.heartBeat).not.toHaveBeenCalled();
+    });
+
+    it('should discard a pending role response when the session signs out', () => {
+      mockUserService.getUserDetails.and.returnValue(cold('---u|', { u: payload }));
+      actions$ = hot('-ab', { a: new GetUserDetails(), b: new SignedOutSuccess() });
+
+      expect(effects.getUser$).toBeObservable(cold('-----'));
+      expect(setRoles).not.toHaveBeenCalled();
+    });
+
+    it('should continue publishing user details when optional logging storage is unavailable', () => {
+      mockSessionStorageService.setItem.and.throwError('Storage unavailable');
+      const success = new GetUserDetailsSuccess(payload);
+      actions$ = hot('-a-a', { a: success });
+
+      expect(effects.storeUserDetailsForLogging$).toBeObservable(cold('-a-a', { a: success }));
+      expect(mockSessionStorageService.setItem).toHaveBeenCalledTimes(2);
+      expect(setRoles).not.toHaveBeenCalled();
     });
 
     it('should give error', () => {

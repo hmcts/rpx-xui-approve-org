@@ -119,17 +119,17 @@ export const ROUTES: Routes = [
   {
     path: 'user-details',
     component: UserDetailsComponent,
-    canActivate: [AuthGuard, UserApprovalGuard]
+    canActivate: [UserApprovalGuard]
   },
   {
     path: 'reinvite-user',
     component: ReinviteUserComponent,
-    canActivate: [AuthGuard, UserApprovalGuard]
+    canActivate: [UserApprovalGuard]
   },
   {
     path: 'reinvite-user-success',
     component: ReinviteUserSuccessComponent,
-    canActivate: [AuthGuard, UserApprovalGuard]
+    canActivate: [UserApprovalGuard]
   }
 ];
 

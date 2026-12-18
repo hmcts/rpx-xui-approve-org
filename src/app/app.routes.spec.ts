@@ -14,6 +14,8 @@ import { Observable, of } from 'rxjs';
 import { AuthService } from 'src/services/auth/auth.service';
 import { SharedModule } from 'src/shared/shared.module';
 import { ROUTES } from './app.routes';
+import { RedirectComponent } from './containers';
+import { reducers } from './store';
 import { EnvironmentService } from './services/environment.service';
 import { JwtDecodeWrapper } from './services/jwtDecodeWrapper';
 import { LoggerService } from './services/logger.service';
@@ -68,10 +70,10 @@ describe('AppRoutes', () => {
 
     TestBed.configureTestingModule({
       declarations: [
-        AppMockComponent
+        AppMockComponent, RedirectComponent
       ],
       imports: [CommonModule,
-        StoreModule.forRoot({}),
+        StoreModule.forRoot(reducers),
         RouterTestingModule.withRoutes(ROUTES),
         EffectsModule.forRoot([]),
         ExuiCommonLibModule,

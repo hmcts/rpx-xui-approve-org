@@ -1,3 +1,4 @@
+import { oidc } from '@hmcts/rpx-xui-node-lib';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
@@ -16,6 +17,7 @@ describe('auth/index', () => {
   let authStub: any;
   let appInsightsClientStub: any;
   let loggerStub: any;
+  let userinfo: sinon.SinonStub;
 
   beforeEach(() => {
     configMock = createConfigMock({
@@ -46,6 +48,8 @@ describe('auth/index', () => {
       error: sinon.stub()
     };
 
+    userinfo = sinon.stub();
+    sinon.stub(oidc, 'getClient').returns({ userinfo } as unknown as ReturnType<typeof oidc.getClient>);
     sinon.stub(require('../configuration'), 'getConfigValue').callsFake(configMock.getConfigValue);
     sinon.stub(require('../lib/http'), 'http').callsFake(httpStub);
     sinon.stub(appInsights, 'client').value(appInsightsClientStub);
@@ -184,6 +188,7 @@ describe('auth/index', () => {
     let successCallback: any;
 
     beforeEach(() => {
+      delete require.cache[require.resolve('./session-roles')];
       delete require.cache[require.resolve('./index')];
       require('./index');
 
@@ -218,32 +223,40 @@ describe('auth/index', () => {
       expect(result).to.not.be.undefined;
     });
 
-    it('should set roles cookie and call next when is refresh', () => {
-      const mockRequest = createMockEnhancedRequest({
-        session: {
-          passport: {
-            user: {
-              userinfo: { roles: ['admin', 'user'] }
-            }
-          }
-        },
-        isRefresh: true
-      });
-      const mockResponse = createMockResponse();
-      const mockNext = createMockNextFunction();
+    it('should fetch current OIDC roles and update the cookie before continuing a refresh request', async () => {
+      userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+      const user = {
+        tokenset: { accessToken: 'refreshed-token' },
+        userinfo: { sub: 'user-1', roles: ['prd-admin', 'xui-approver-userdata'] }
+      };
+      const res = createMockResponse();
+      const next = createMockNextFunction();
 
-      const result = successCallback(mockRequest, mockResponse, mockNext);
+      await successCallback({ isRefresh: true, session: { passport: { user } } }, res, next);
 
-      expect(mockResponse.cookie).to.have.been.calledOnce;
-      expect(mockResponse.cookie).to.have.been.calledWith('roles', ['admin', 'user'], { httpOnly: true });
+      expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
+      expect(user.userinfo.roles).to.deep.equal(['prd-admin']);
+      expect(user).not.to.have.property('rolesNeedRefresh');
+      expect(res.cookie).to.have.been.calledOnceWith('roles', ['prd-admin'], { httpOnly: true });
+      expect(res.redirect).not.to.have.been.called;
+      expect(next).to.have.been.calledOnceWithExactly();
+    });
 
-      // Verify no redirect when isRefresh is true
-      expect(mockResponse.redirect).not.to.have.been.called;
+    it('should discard stale roles and keep the session retryable when fresh UserInfo cannot be used', async () => {
+      userinfo.resolves({ sub: 'another-user', roles: ['xui-approver-userdata'] });
+      const user = {
+        tokenset: { accessToken: 'refreshed-token' },
+        userinfo: { sub: 'user-1', roles: ['prd-admin', 'xui-approver-userdata'] }
+      };
+      const res = createMockResponse();
+      const next = createMockNextFunction();
 
-      expect(mockNext).to.have.been.calledOnce;
-      expect(mockNext).to.have.been.calledWith();
+      await successCallback({ isRefresh: true, session: { passport: { user } } }, res, next);
 
-      expect(result).to.be.undefined;
+      expect(user.userinfo.roles).to.deep.equal([]);
+      expect(user).to.have.property('rolesNeedRefresh', true);
+      expect(res.cookie).to.have.been.calledOnceWith('roles', [], { httpOnly: true });
+      expect(next).to.have.been.calledOnceWithExactly();
     });
 
     it('should handle missing roles gracefully', () => {
@@ -287,7 +300,7 @@ describe('auth/index', () => {
               }
             }
           },
-          isRefresh: true
+          isRefresh: false
         });
         const mockResponse = createMockResponse();
         const mockNext = createMockNextFunction();
