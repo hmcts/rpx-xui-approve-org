@@ -42,10 +42,10 @@ export class RedirectComponent implements OnInit {
     ).subscribe(({ roles }) => {
       const returnUrl = (this.location.getState() as { returnUrl?: string } | null)?.returnUrl;
       if (returnUrl) {
-        this.router.navigateByUrl(returnUrl, { replaceUrl: true });
+        void this.router.navigateByUrl(returnUrl, { replaceUrl: true });
         return;
       }
-      this.router.navigate([this.getRedirectUrl(roles)]);
+      void this.router.navigate([this.getRedirectUrl(roles)]);
     });
   }
 
