@@ -1,5 +1,6 @@
 import { AUTH, oidc } from '@hmcts/rpx-xui-node-lib';
 import { Request, Response } from 'express';
+import { addAbortListener } from 'node:events';
 import { getConfigValue } from '../configuration';
 import { SESSION_COOKIE_NAME } from '../configuration/constants';
 import { COOKIE_ROLES } from '../configuration/references';
@@ -47,7 +48,20 @@ export function setRolesCookie(res: Response, roles: string[]): void {
   res.locals.rolesCookieSet = true;
 }
 
-export async function refreshSessionRoles(user: SessionRoleUser): Promise<void> {
+async function waitForUserInfo<T>(lookup: Promise<T>, deadline: AbortSignal): Promise<T> {
+  let abortListener: ReturnType<typeof addAbortListener>;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    abortListener = addAbortListener(deadline, () => reject(deadline.reason));
+  });
+
+  try {
+    return await Promise.race([lookup, timedOut]);
+  } finally {
+    abortListener[Symbol.dispose]();
+  }
+}
+
+export async function refreshSessionRoles(user: SessionRoleUser, deadline?: AbortSignal): Promise<void> {
   // The Passport profile retains the sign-in subject after the token set is replaced.
   const expectedSubject = user.userinfo.sub;
   if (typeof expectedSubject !== 'string' || !expectedSubject.trim()) {
@@ -60,7 +74,10 @@ export async function refreshSessionRoles(user: SessionRoleUser): Promise<void> 
     throw new Error('Unable to load roles without an OIDC client and access token');
   }
 
-  const { roles, sub } = await client.userinfo(token);
+  deadline?.throwIfAborted();
+  const lookup = client.userinfo(token);
+  // Apply the deadline before any role changes so a late response cannot update the session.
+  const { roles, sub } = await (deadline ? waitForUserInfo(lookup, deadline) : lookup);
   if (sub !== expectedSubject) {
     throw new OidcSignInRequiredError('UserInfo subject does not match the authenticated session');
   }

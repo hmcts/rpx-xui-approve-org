@@ -6,6 +6,8 @@ import { clearLocalSession, refreshSessionRoles, SessionRoleUser } from './sessi
 import { saveCurrentRoleSession, trackRoleSession } from './session-write';
 
 const logger = getLogger('auth/logout');
+const IDAM_USERINFO_TIMEOUT_MS = 5000;
+const IDAM_REVOCATION_TIMEOUT_MS = 5000;
 
 type PassportSession = Request['session'] & { passport?: { user?: SessionRoleUser } };
 
@@ -46,13 +48,20 @@ export function createOidcLogout(
     }
 
     const authorization = strategy.getAuthorization(options.clientID, options.clientSecret);
+    const signal = AbortSignal.timeout(IDAM_REVOCATION_TIMEOUT_MS);
     let allRevoked = true;
     for (const token of [tokens.accessToken, tokens.refreshToken]) {
       if (token) {
         try {
-          await sdkHttp.delete(strategy.urlFromToken(options.logoutURL, token), { headers: { Authorization: authorization } });
+          await sdkHttp.delete(strategy.urlFromToken(options.logoutURL, token), {
+            headers: { Authorization: authorization },
+            signal
+          });
         } catch {
           allRevoked = false;
+          if (signal.aborted) {
+            break;
+          }
         }
       }
     }
@@ -70,13 +79,17 @@ export function createOidcLogout(
   };
 }
 
+export function refreshLogoutSessionRoles(user: SessionRoleUser): Promise<void> {
+  return refreshSessionRoles(user, AbortSignal.timeout(IDAM_USERINFO_TIMEOUT_MS));
+}
+
 export function guardPendingLogout(keepAlive: typeof oidc.keepAliveHandler): typeof oidc.keepAliveHandler {
   return (req, res, next) => {
     trackRoleSession(req);
     if (isLogoutRequest(req)) {
       const user = (req.session as PassportSession)?.passport?.user;
       if (user?.rolesNeedRefresh) {
-        return refreshSessionRoles(user).then(async () => {
+        return refreshLogoutSessionRoles(user).then(async () => {
           if (await saveCurrentRoleSession(req) === 'saved') {
             return next();
           }

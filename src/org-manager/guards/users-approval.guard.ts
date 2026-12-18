@@ -3,7 +3,7 @@ import { Router, UrlTree } from '@angular/router';
 import { RoleService } from '@hmcts/rpx-xui-common-lib';
 import { Store } from '@ngrx/store';
 import { defer, Observable } from 'rxjs';
-import { filter, map, take } from 'rxjs/operators';
+import { distinctUntilChanged, filter, map, take } from 'rxjs/operators';
 import { AppConstants } from 'src/app/app.constants';
 import { GetUserDetails, getAppState, State } from '../../app/store';
 import { AuthService } from '../../services/auth/auth.service';
@@ -42,8 +42,8 @@ export class UserApprovalGuard {
 
   public isUserApprovalRole(): Observable<boolean> {
     return this.roleService.roles$.pipe(
-      take(1),
-      map((roles) => roles.includes(AppConstants.XUI_APPROVAL_ROLE))
+      map((roles) => roles.includes(AppConstants.XUI_APPROVAL_ROLE)),
+      distinctUntilChanged()
     );
   }
 }

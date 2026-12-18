@@ -5,10 +5,11 @@ import * as express from 'express';
 import * as session from 'express-session';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { Server } from 'node:http';
+import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Issuer } from 'openid-client';
 import { Passport } from 'passport';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
@@ -736,6 +737,50 @@ describe('auth/index', () => {
           expect(refresh).to.have.been.calledOnce;
         });
 
+        for (const pending of [false, true]) {
+          it(`should complete ${mode.name} logout when UserInfo stalls ${pending ? 'during retry' : 'during refresh'}`, async () => {
+            if (pending) {
+              await leaveSessionPending();
+            }
+
+            let finishResponse: () => void;
+            const idam = createServer((_req, res) => {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.write('{"sub":"user-1",');
+              finishResponse = () => res.end('"roles":["prd-admin"]}');
+            });
+            idam.listen(0, '127.0.0.1');
+            await once(idam, 'listening');
+
+            try {
+              const idamUrl = `http://127.0.0.1:${(idam.address() as AddressInfo).port}`;
+              const issuer = new Issuer({ issuer: idamUrl, userinfo_endpoint: `${idamUrl}/userinfo` });
+              const idamClient = new issuer.Client({ client_id: 'ao-fixture' });
+              let lookup: ReturnType<typeof idamClient.userinfo>;
+              userinfo.callsFake((token: string) => {
+                lookup = idamClient.userinfo(token);
+                return lookup;
+              });
+
+              const timeout = AbortSignal.timeout.bind(AbortSignal);
+              const deadline = sinon.stub(AbortSignal, 'timeout').callThrough().withArgs(5000).callsFake(() => timeout(250));
+              options.signal = timeout(1500);
+
+              await expectLocalLogout(mode.query, mode.redirect);
+              expect(deadline).to.have.been.calledOnce;
+
+              finishResponse();
+              expect(await lookup).to.deep.equal({ sub: 'user-1', roles: ['prd-admin'] });
+              expect(revokeToken).not.to.have.been.called;
+              await expectSessionDeleted();
+            } finally {
+              const closing = idam[Symbol.asyncDispose]();
+              idam.closeAllConnections();
+              await closing;
+            }
+          });
+        }
+
         it(`should complete ${mode.name} IDAM logout after pending verification recovers`, async () => {
           await leaveSessionPending();
           userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
@@ -768,6 +813,40 @@ describe('auth/index', () => {
             revokeToken.onCall(failedCall).rejects(new Error('IDAM revocation unavailable'));
 
             await expectLocalLogout(mode.query, mode.redirect, 2);
+          });
+
+          it(`should complete ${mode.name} logout if IDAM stalls while revoking the ${token} token`, async () => {
+            await leaveSessionPending();
+            userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+
+            const requestReceived = sinon.spy();
+            const idam = createServer(requestReceived);
+            idam.listen(0, '127.0.0.1');
+            await once(idam, 'listening');
+
+            try {
+              const idamUrl = `http://127.0.0.1:${(idam.address() as AddressInfo).port}`;
+              revokeToken.onCall(failedCall).callsFake((_url, config) => sdkHttp.request({
+                ...config, url: idamUrl, method: 'delete', proxy: false
+              }));
+
+              // Keep the test short while exercising cancellation of an actual HTTP request.
+              const timeout = AbortSignal.timeout.bind(AbortSignal);
+              const deadline = sinon.stub(AbortSignal, 'timeout').callThrough().withArgs(5000).callsFake(() => timeout(250));
+              options.signal = timeout(1500);
+
+              await expectLocalLogout(mode.query, mode.redirect, failedCall + 1);
+
+              expect(requestReceived).to.have.been.calledOnce;
+              const signal = revokeToken.firstCall.args[1].signal;
+              expect(signal).to.equal(deadline.lastCall.returnValue);
+              expect(signal.aborted).to.equal(true);
+              expect(revokeToken.getCalls().every(({ args }) => args[1].signal === signal)).to.equal(true);
+            } finally {
+              const closing = idam[Symbol.asyncDispose]();
+              idam.closeAllConnections();
+              await closing;
+            }
           });
         }
 

@@ -3,16 +3,17 @@ import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
-import { ExuiCommonLibModule, FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
+import { ExuiCommonLibModule, FeatureToggleService, RoleService, User } from '@hmcts/rpx-xui-common-lib';
 import { combineReducers, Store, StoreModule } from '@ngrx/store';
 import { CookieModule } from 'ngx-cookie';
 import { RpxTranslationService } from 'rpx-xui-translation';
 import { Observable, of } from 'rxjs';
 
+import { AppConstants } from '../../../app/app.constants';
 import * as fromRoot from '../../../app/store';
-import { UserApprovalGuard } from '../../../org-manager/guards';
 import { OrganisationVM } from '../../../org-manager/models/organisation';
 import { OrganisationService, PbaAccountDetails, UsersService } from '../../../org-manager/services';
+import { AuthService } from '../../../services/auth/auth.service';
 import * as fromOrganisationPendingStore from '../../store';
 import { OrganisationDetailsComponent } from './organisation-details.component';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
@@ -88,6 +89,7 @@ describe('OrganisationDetailsComponent', () => {
   let mockedPbaAccountDetails: any;
   let mockedPBARouter: any;
   let featureToggleServiceMock: any;
+  let roleService: RoleService;
   const organisationVM: OrganisationVM = {
     organisationId: '123',
     status: 'valid',
@@ -127,7 +129,7 @@ describe('OrganisationDetailsComponent', () => {
       ])],
       providers: [
         OrganisationService, PbaAccountDetails, UsersService,
-        { provide: UserApprovalGuard, useValue: { isUserApprovalRole: () => of(true) } },
+        { provide: AuthService, useValue: jasmine.createSpyObj('AuthService', ['loginRedirect']) },
         { provide: RpxTranslationService, useValue: translationMockService },
         {
           provide: ActivatedRoute,
@@ -146,6 +148,8 @@ describe('OrganisationDetailsComponent', () => {
     mockedPbaAccountDetails = TestBed.inject(PbaAccountDetails);
     mockedPBARouter = TestBed.inject(Router);
     featureToggleServiceMock = TestBed.inject(FeatureToggleService);
+    roleService = TestBed.inject(RoleService);
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
     spyOn(mockedOrganisationService, 'getSingleOrganisation').and.returnValue(of(MOCKED_ORGANISATION));
     spyOn(mockedOrganisationService, 'getOrganisationUsers').and.returnValue(of(MOCKED_USERS));
     spyOn(mockedOrganisationService, 'getOrganisationDeletableStatus').and.returnValue(of('true'));
@@ -160,6 +164,47 @@ describe('OrganisationDetailsComponent', () => {
 
   it('should have a component', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('restores approval users and the selected tab after roles recover without reloading the organisation', () => {
+    fixture.destroy();
+    roleService.roles = [];
+    const dispatch = store.dispatch as jasmine.Spy;
+    dispatch.calls.reset();
+    mockedOrganisationService.getSingleOrganisation.calls.reset();
+    fixture = TestBed.createComponent(OrganisationDetailsComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const orgId = MOCKED_ORGANISATION.organisationIdentifier;
+    const loadUsers = new fromOrganisationPendingStore.LoadOrganisationUsers({ orgId, pageNo: 0 });
+    store.dispatch(new fromOrganisationPendingStore.ShowOrganisationDetailsUserTab({ orgId, showUserTab: true }));
+    expect(component.isXuiApproverUserdata).toBeFalse();
+    expect(component.showUsers).toBeFalse();
+    expect(dispatch).not.toHaveBeenCalledWith(loadUsers);
+
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
+    expect(component.isXuiApproverUserdata).toBeTrue();
+    expect(component.showUsers).toBeTrue();
+    expect(dispatch).toHaveBeenCalledWith(loadUsers);
+
+    roleService.roles = ['prd-admin', AppConstants.XUI_APPROVAL_ROLE];
+    expect(dispatch.calls.allArgs().filter(([action]) => action.type === loadUsers.type).length).toBe(1);
+    expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+
+    roleService.roles = ['prd-admin'];
+    expect(component.isXuiApproverUserdata).toBeFalse();
+    expect(component.showUsers).toBeFalse();
+
+    store.dispatch(new fromOrganisationPendingStore.ShowOrganisationDetailsUserTab({ orgId: 'another-org', showUserTab: false }));
+    component.showUsersTab(true);
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
+    expect(component.showUsers).toBeTrue();
+
+    fixture.destroy();
+    dispatch.calls.reset();
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
+    expect(dispatch).not.toHaveBeenCalledWith(loadUsers);
   });
 
   it('returns from Users to the same organisation details', () => {

@@ -6,7 +6,7 @@ import { client } from '../lib/appInsights';
 import { http } from '../lib/http';
 import * as log4jui from '../lib/log4jui';
 import { EnhancedRequest } from '../models/enhanced-request.interface';
-import { isLogoutRequest, logoutLocally } from './logout';
+import { isLogoutRequest, logoutLocally, refreshLogoutSessionRoles } from './logout';
 import {
   invalidateUnverifiedSession,
   OidcSignInRequiredError,
@@ -75,10 +75,12 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
     next();
   };
 
-  return refreshSessionRoles(user).then(continueRequest, (error: unknown) => {
+  const loggingOut = isLogoutRequest(req);
+  const roleVerification = loggingOut ? refreshLogoutSessionRoles(user) : refreshSessionRoles(user);
+  return roleVerification.then(continueRequest, (error: unknown) => {
     const signInRequired = error instanceof OidcSignInRequiredError;
     logger.warn(signInRequired ? error.message : 'Could not reload roles after refreshing the session');
-    if (isLogoutRequest(req)) {
+    if (loggingOut) {
       return logoutLocally(req, res);
     }
     if (signInRequired) {

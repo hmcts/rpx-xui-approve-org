@@ -2,8 +2,8 @@ import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
 import { Store, select } from '@ngrx/store';
-import { combineLatest, Observable, Subscription, of } from 'rxjs';
-import { map, take } from 'rxjs/operators';
+import { Observable, Subscription, of } from 'rxjs';
+import { map, switchMap, take, tap } from 'rxjs/operators';
 import { AppConstants } from '../../../app/app.constants';
 import { AppUtils } from '../../../app/utils/app-utils';
 import { UsersService } from '../../../org-manager/services';
@@ -39,7 +39,7 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   public newRegisterOrg = false;
   public organisationTypes: LovRefDataModel[];
   private initialiseOrganisationSubscription: Subscription;
-  private getShowOrgDetailsSubscription: Subscription;
+  private approvalRoleSubscription: Subscription;
   private readonly getAllLoadedSubscription: Subscription;
   private readonly getOrganisationDeletableSubscription: Subscription;
   public orgTypeSubscription: Subscription;
@@ -61,70 +61,75 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
   }
 
   public ngOnInit(): void {
-    this.initialiseOrganisationSubscription = combineLatest([
-      this.userApprovalGuard.isUserApprovalRole(),
-      this.featureToggleService.getValue(AppConstants.FEATURE_NAMES.newRegisterOrg, false)
-    ]).subscribe(([isUserApproval, newRegisterOrgFeature]) => {
-      this.isXuiApproverUserdata = isUserApproval;
-      if (isUserApproval && !this.getShowOrgDetailsSubscription) {
-        this.getShowOrgDetailsSubscription = this.store.pipe(select(fromStore.getShowOrgDetailsUserTabSelector)).subscribe((value) => this.showUsers = value);
+    this.approvalRoleSubscription = this.userApprovalGuard.isUserApprovalRole().pipe(
+      tap((isUserApproval) => {
+        this.isXuiApproverUserdata = isUserApproval;
+        if (isUserApproval && this.isActiveOrg && this.organisationId) {
+          if (this.showUsers) {
+            this.showUsersTab(true);
+          }
+          this.pageChange(this.currentPageNumber);
+        }
+      }),
+      switchMap((isUserApproval) => isUserApproval ? this.store.select(fromStore.getShowOrgDetailsUserTabSelector) : of(false))
+    ).subscribe((showUsers) => this.showUsers = showUsers);
+
+    this.initialiseOrganisationSubscription = this.featureToggleService.getValue(AppConstants.FEATURE_NAMES.newRegisterOrg, false).pipe(
+      switchMap((newRegisterOrgFeature) => {
+        this.newRegisterOrg = newRegisterOrgFeature;
+        if (this.newRegisterOrg) {
+          this.orgTypeSubscription = this.lovRefDataService.getListOfValues(this.CATEGORY_ORGANISATION_TYPE, true).subscribe((orgTypes) => {
+            this.organisationTypes = orgTypes;
+          });
+        }
+        return this.organisationService.getSingleOrganisation({ id: this.orgId, version: newRegisterOrgFeature ? 'v2' : 'v1' })
+          .pipe(take(1), map((apiOrg) => AppUtils.mapOrganisation(apiOrg)));
+      })
+    ).subscribe((organisationVM) => {
+      this.organisationId = organisationVM.organisationId;
+      this.organisationAdminEmail = organisationVM.adminEmail;
+      this.isActiveOrg = organisationVM.status === 'ACTIVE';
+      this.showUserNavigation = this.isActiveOrg;
+
+      if (this.isActiveOrg) {
+        this.organisationService.getOrganisationDeletableStatus(this.organisationId).subscribe((value) => this.organisationDeletable = value);
       }
-      this.newRegisterOrg = newRegisterOrgFeature;
-      this.organisationService.getSingleOrganisation({ id: this.orgId, version: newRegisterOrgFeature ? 'v2' : 'v1' })
-        .pipe(take(1), map((apiOrg) => AppUtils.mapOrganisation(apiOrg)))
-        .subscribe((organisationVM) => {
-          this.organisationId = organisationVM.organisationId;
-          this.organisationAdminEmail = organisationVM.adminEmail;
-          this.showUserNavigation = organisationVM.status === 'ACTIVE' ? true : false;
 
-          if (organisationVM.status === 'ACTIVE') {
-            this.isActiveOrg = true;
-            if (this.isXuiApproverUserdata) {
-              this.showUserNavigation = true;
-              this.store.dispatch(new fromStore.LoadOrganisationUsers({ orgId: this.organisationId, pageNo: this.currentPageNumber - 1 }));
-            }
-            this.organisationService.getOrganisationDeletableStatus(this.organisationId).subscribe((value) => this.organisationDeletable = value);
-          }
+      let ids: string;
 
-          let ids: string;
-
-          if (organisationVM.pendingPaymentAccount && organisationVM.pendingPaymentAccount.length) {
-            organisationVM.pendingPaymentAccount.forEach((pbaNumber) => {
-              ids = !ids ? pbaNumber : `${ids},${pbaNumber}`;
-            });
-            this.pbaAccountDetails.getAccountDetails(ids).pipe(take(1)).subscribe((accountResponse) => {
-              organisationVM.accountDetails = accountResponse;
-            });
-          } else if (organisationVM.pbaNumber && organisationVM.pbaNumber.length) {
-            organisationVM.pbaNumber.forEach((pbaNumber) => {
-              ids = !ids ? pbaNumber : `${ids},${pbaNumber}`;
-            });
-            this.pbaAccountDetails.getAccountDetails(ids).pipe(take(1)).subscribe((accountResponse) => {
-              organisationVM.accountDetails = accountResponse;
-            });
-          }
-
-          if (organisationVM.status === 'ACTIVE' && organisationVM.organisationId) {
-            try {
-              this.getAllUsers(organisationVM.organisationId);
-              this.userLists$ = this.organisationService.getOrganisationUsers(organisationVM.organisationId, this.currentPageNumber - 1).pipe(
-                map((data) => {
-                  const orgUserListModel = {
-                    users: AppUtils.mapUsers(data.users),
-                    isError: false
-                  } as OrganisationUserListModel;
-                  return orgUserListModel;
-                }));
-              // eslint-disable-next-line no-empty
-            } catch {}
-          }
-          this.orgs$ = of(organisationVM);
+      if (organisationVM.pendingPaymentAccount && organisationVM.pendingPaymentAccount.length) {
+        organisationVM.pendingPaymentAccount.forEach((pbaNumber) => {
+          ids = !ids ? pbaNumber : `${ids},${pbaNumber}`;
         });
-      if (this.newRegisterOrg) {
-        this.orgTypeSubscription = this.lovRefDataService.getListOfValues(this.CATEGORY_ORGANISATION_TYPE, true).subscribe((orgTypes) => {
-          this.organisationTypes = orgTypes;
+        this.pbaAccountDetails.getAccountDetails(ids).pipe(take(1)).subscribe((accountResponse) => {
+          organisationVM.accountDetails = accountResponse;
+        });
+      } else if (organisationVM.pbaNumber && organisationVM.pbaNumber.length) {
+        organisationVM.pbaNumber.forEach((pbaNumber) => {
+          ids = !ids ? pbaNumber : `${ids},${pbaNumber}`;
+        });
+        this.pbaAccountDetails.getAccountDetails(ids).pipe(take(1)).subscribe((accountResponse) => {
+          organisationVM.accountDetails = accountResponse;
         });
       }
+
+      if (this.isActiveOrg && this.organisationId) {
+        try {
+          this.getAllUsers(this.organisationId);
+          if (this.isXuiApproverUserdata) {
+            this.pageChange(this.currentPageNumber);
+          } else {
+            this.userLists$ = this.organisationService.getOrganisationUsers(this.organisationId, this.currentPageNumber - 1).pipe(
+              map((data) => ({
+                users: AppUtils.mapUsers(data.users),
+                isError: false
+              }))
+            );
+          }
+          // eslint-disable-next-line no-empty
+        } catch {}
+      }
+      this.orgs$ = of(organisationVM);
     });
   }
 
@@ -198,9 +203,7 @@ export class OrganisationDetailsComponent implements OnInit, OnDestroy {
     if (this.getAllLoadedSubscription) {
       this.getAllLoadedSubscription.unsubscribe();
     }
-    if (this.getShowOrgDetailsSubscription) {
-      this.getShowOrgDetailsSubscription.unsubscribe();
-    }
+    this.approvalRoleSubscription?.unsubscribe();
     this.store.dispatch(new fromStore.ShowOrganisationDetailsUserTab({ orgId: this.organisationId, showUserTab: false }));
 
     if (this.getOrganisationDeletableSubscription) {
