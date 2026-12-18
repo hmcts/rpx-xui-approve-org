@@ -10,6 +10,7 @@ import { continueVerifiedLogout, isLogoutRequest, logoutLocally, refreshLogoutSe
 import {
   invalidateUnverifiedSession,
   OidcSignInRequiredError,
+  queueRolesCookie,
   refreshSessionRoles,
   sendSignInRequired,
   SessionRoleUser,
@@ -71,7 +72,7 @@ const successCallback = (req: EnhancedRequest, res: Response, next: NextFunction
     if (!await commitRoleSession(req, res)) {
       return;
     }
-    setRolesCookie(res, user.userinfo.roles);
+    queueRolesCookie(req, res, user.userinfo.roles);
     next();
   };
 
@@ -150,7 +151,7 @@ export async function attach(req: EnhancedRequest, res: express.Response, next: 
 
     // Replace the role header that the node library populated from the pending session.
     req.headers['user-roles'] = user.userinfo.roles.join();
-    setRolesCookie(res, user.userinfo.roles);
+    queueRolesCookie(req, res, user.userinfo.roles);
   }
 
   if (rolesNeedRefresh || !req.http) {

@@ -28,6 +28,14 @@ export function trackRoleSession(req: Request): void {
   }
 }
 
+export function createRoleSessionCheck(req: Request): () => Promise<boolean> {
+  const { sessionID, sessionStore } = req;
+  const expected = roleSessionVersion(req.session);
+
+  return async () => !!expected && req.session?.id === sessionID
+    && !sessionConflict(await readSession(sessionStore, sessionID), expected);
+}
+
 export async function saveCurrentRoleSession(req: Request, reuseOnly = false): Promise<WriteResult> {
   const store = req.sessionStore;
   const tracked = trackedSessions.get(req);

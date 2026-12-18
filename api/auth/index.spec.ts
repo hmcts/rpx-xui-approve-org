@@ -242,14 +242,30 @@ describe('auth/index', () => {
       expect(result).to.not.be.undefined;
     });
 
-    it('should fetch current OIDC roles and update the cookie before continuing a refresh request', async () => {
+    function refreshRequest(user: SessionRoleUser) {
+      const session = { id: 'current-session', passport: { user } };
+      return {
+        isRefresh: true,
+        sessionID: session.id,
+        session,
+        sessionStore: { get: sinon.stub().callsArgWith(1, null, session) }
+      };
+    }
+
+    it('should fetch current OIDC roles and write the cookie when the refresh response ends', async () => {
       userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
       sinon.stub(require('./session-write'), 'saveCurrentRoleSession').resolves('saved');
       const user = await createOidcSessionUser(['prd-admin', 'xui-approver-userdata']);
       const res = createMockResponse();
       const next = createMockNextFunction();
 
-      await successCallback({ isRefresh: true, session: { passport: { user } } }, res, next);
+      const responseEnded = new Promise<void>((resolve) => {
+        res.end = sinon.stub().callsFake(resolve);
+      });
+      await successCallback(refreshRequest(user), res, next);
+      expect(res.cookie).not.to.have.been.called;
+      res.end();
+      await responseEnded;
 
       expect(userinfo).to.have.been.calledOnceWith('refreshed-token');
       expect(user.userinfo.roles).to.deep.equal(['prd-admin']);
@@ -323,7 +339,14 @@ describe('auth/index', () => {
       const res = createMockResponse();
       const next = createMockNextFunction();
 
-      await successCallback({ isRefresh: true, session: { passport: { user }, destroy } }, res, next);
+      const request = refreshRequest(user);
+      Object.assign(request.session, { destroy });
+      const responseEnded = new Promise<void>((resolve) => {
+        res.end = sinon.stub().callsFake(resolve);
+      });
+      await successCallback(request, res, next);
+      res.end();
+      await responseEnded;
 
       expect(user.userinfo.roles).to.deep.equal([]);
       expect(user.rolesNeedRefresh).to.be.true;
@@ -666,32 +689,67 @@ describe('auth/index', () => {
         expect(response.status).to.equal(401);
       });
 
-      it('should skip a later session save if logout completes after role verification', async () => {
-        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+      function pauseOrganisationResponse() {
         const organisations = { data: { organisations: [] } };
-        let finishDownstream: (value: typeof organisations) => void;
-        const downstreamResponse = new Promise<typeof organisations>((resolve) => {
-          finishDownstream = resolve;
+        let finish: (value: typeof organisations) => void;
+        const response = new Promise<typeof organisations>((resolve) => {
+          finish = resolve;
         });
-        const downstreamStarted = new Promise<void>((resolve) => {
+        const started = new Promise<void>((resolve) => {
           mockAxiosInstance.get.callsFake(() => {
             resolve();
-            return downstreamResponse;
+            return response;
           });
         });
+        return { started, release: () => finish(organisations) };
+      }
 
-        const protectedRequest = fetch(`${baseUrl}/api/organisations`, options);
-        await downstreamStarted;
-        try {
-          const logoutResponse = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}?noredirect=true`, options);
-          expect(logoutResponse.status).to.equal(200);
-          httpStub.firstCall.args[0].session.csrfSecret = 'updated-csrf-secret';
-        } finally {
-          finishDownstream(organisations);
-        }
+      for (const retry of [false, true]) {
+        it(`should leave the roles cookie cleared after a delayed ${retry ? 'recovery' : 'refresh'} response`, async () => {
+          if (retry) {
+            await leaveSessionPending();
+          }
+          userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+          const downstream = pauseOrganisationResponse();
+          const protectedRequest = fetch(`${baseUrl}/api/organisations`, options);
+          await downstream.started;
+          try {
+            const logoutResponse = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}?noredirect=true`, options);
+            expect(logoutResponse.status).to.equal(200);
+            expect(await logoutResponse.json()).to.deep.equal({ message: 'You have been logged out!' });
+            expect(logoutResponse.headers.getSetCookie().some((cookie) => cookie.startsWith('roles=;'))).to.equal(true);
+            httpStub.firstCall.args[0].session.csrfSecret = 'updated-csrf-secret';
+          } finally {
+            downstream.release();
+          }
 
-        expect((await protectedRequest).status).to.equal(200);
-        await expectSessionDeleted();
+          const response = await protectedRequest;
+          expect(response.status).to.equal(200);
+          expect(await response.json()).to.deep.equal([]);
+          expect(response.headers.getSetCookie().some((cookie) => cookie.startsWith('roles='))).to.equal(false);
+          await expectSessionDeleted();
+        });
+      }
+
+      it('should finish the response without a roles cookie if the final session check stalls', async () => {
+        await leaveSessionPending();
+        userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
+        const downstream = pauseOrganisationResponse();
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        const protectedRequest = fetch(`${baseUrl}/api/organisations`, { ...options, signal: timeout(1500) });
+        await downstream.started;
+        const getSession = sinon.stub(store, 'get');
+        sinon.stub(AbortSignal, 'timeout').callThrough().withArgs(1000).callsFake(() => timeout(50));
+        downstream.release();
+
+        const response = await protectedRequest;
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.deep.equal([]);
+        expect(response.headers.getSetCookie().some((cookie) => cookie.startsWith('roles='))).to.equal(false);
+        expect(getSession).to.have.been.calledOnceWith(sessionId);
+
+        getSession.restore();
+        expect((await readStoredSession()).passport.user.userinfo.roles).to.deep.equal(['prd-admin']);
       });
 
       async function expectLocalLogout(query: string, redirect: boolean, expectedRevocations: number = 0): Promise<void> {

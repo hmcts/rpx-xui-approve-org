@@ -4,6 +4,9 @@ import { addAbortListener } from 'node:events';
 import { getConfigValue } from '../configuration';
 import { SESSION_COOKIE_NAME } from '../configuration/constants';
 import { COOKIE_ROLES } from '../configuration/references';
+import { createRoleSessionCheck } from './session-write';
+
+const ROLES_COOKIE_SESSION_CHECK_TIMEOUT_MS = 1000;
 
 export interface SessionRoleUser {
   rolesNeedRefresh?: boolean;
@@ -54,14 +57,48 @@ export function setRolesCookie(res: Response, roles: string[]): void {
   res.locals.rolesCookieSet = true;
 }
 
-async function waitForUserInfo<T>(lookup: Promise<T>, deadline: AbortSignal): Promise<T> {
+export function queueRolesCookie(req: Request, res: Response, roles: string[]): void {
+  const sessionIsCurrent = createRoleSessionCheck(req);
+  const sessionId = req.sessionID;
+  const end = res.end;
+  let ending = false;
+  res.locals.rolesCookieSet = true;
+
+  // Verify the session before Express commits the response headers.
+  res.end = (...args: unknown[]) => {
+    if (ending) {
+      return res;
+    }
+    if (res.headersSent) {
+      return Reflect.apply(end, res, args);
+    }
+
+    ending = true;
+    const deadline = AbortSignal.timeout(ROLES_COOKIE_SESSION_CHECK_TIMEOUT_MS);
+    void awaitWithDeadline(sessionIsCurrent(), deadline).catch(() => false).then((current) => {
+      if (res.destroyed) {
+        return;
+      }
+      if (current && !res.headersSent) {
+        setRolesCookie(res, roles);
+      } else if (!current && req.sessionID === sessionId) {
+        // Do not let Express save or touch a session whose state could not be confirmed.
+        delete req.session;
+      }
+      Reflect.apply(end, res, args);
+    }).catch((error) => res.destroy(error));
+    return res;
+  };
+}
+
+async function awaitWithDeadline<T>(operation: Promise<T>, deadline: AbortSignal): Promise<T> {
   let abortListener: ReturnType<typeof addAbortListener>;
   const timedOut = new Promise<never>((_resolve, reject) => {
     abortListener = addAbortListener(deadline, () => reject(deadline.reason));
   });
 
   try {
-    return await Promise.race([lookup, timedOut]);
+    return await Promise.race([operation, timedOut]);
   } finally {
     abortListener[Symbol.dispose]();
   }
@@ -83,7 +120,7 @@ export async function refreshSessionRoles(user: SessionRoleUser, deadline?: Abor
   deadline?.throwIfAborted();
   const lookup = client.userinfo(token);
   // Apply the deadline before any role changes so a late response cannot update the session.
-  const { roles, sub } = await (deadline ? waitForUserInfo(lookup, deadline) : lookup);
+  const { roles, sub } = await (deadline ? awaitWithDeadline(lookup, deadline) : lookup);
   if (sub !== expectedSubject) {
     throw new OidcSignInRequiredError('UserInfo subject does not match the authenticated session');
   }

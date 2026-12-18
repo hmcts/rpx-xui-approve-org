@@ -37,10 +37,13 @@ test.describe('Login and logout', { tag: ['@smoke'] }, () => {
       expect(await isRoleCookieReadable()).toBe(false);
     });
 
-    await test.step('Sign out and verify session is cleared', async () => {
+    await test.step('Sign out and verify the session and roles cookie are cleared', async () => {
+      const aoUrl = page.url();
       await signOut(page);
       const isAuthenticated = await isAuthenticatedByApi(page);
       expect(isAuthenticated).toBe(false);
+      const cookies = await page.context().cookies(aoUrl);
+      expect(cookies.find(({ name }) => name === rolesCookie.name)).toBeUndefined();
     });
   });
 });

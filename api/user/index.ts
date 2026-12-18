@@ -1,5 +1,5 @@
 import * as express from 'express';
-import { setRolesCookie } from '../auth/session-roles';
+import { queueRolesCookie } from '../auth/session-roles';
 import { getConfigValue } from '../configuration';
 import { USER_TIMEOUT_IN_SECONDS } from '../configuration/references';
 import * as log4jui from '../lib/log4jui';
@@ -27,7 +27,7 @@ function handleUserRoute(req, res) {
       return res.status(400).send('Invalid user details');
     }
     if (!res.locals.rolesCookieSet && Array.isArray(passportUser?.roles)) {
-      setRolesCookie(res, passportUser.roles);
+      queueRolesCookie(req, res, passportUser.roles);
     }
     res.send(payload);
   } catch (error) {

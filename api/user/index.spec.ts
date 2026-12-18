@@ -78,8 +78,10 @@ describe('user/index', () => {
       });
     });
 
-    it('should return OIDC user details and replace the old roles cookie', () => {
+    it('should return OIDC user details and replace the old roles cookie', async () => {
+      mockRequest.sessionID = 'current-session';
       mockRequest.session = {
+        id: mockRequest.sessionID,
         passport: {
           user: {
             userinfo: {
@@ -91,7 +93,13 @@ describe('user/index', () => {
       };
 
       const handler = router.stack[0].route.stack[0].handle;
+      mockRequest.sessionStore = { get: sinon.stub().callsArgWith(1, null, mockRequest.session) };
+      const responseEnded = new Promise<void>((resolve) => {
+        mockResponse.end = sinon.stub().callsFake(resolve);
+      });
+      mockResponse.send.callsFake(() => mockResponse.end());
       handler(mockRequest, mockResponse);
+      await responseEnded;
 
       const sentData = JSON.parse(mockResponse.send.getCall(0).args[0]);
       expect(sentData.email).to.equal('oidc-user@example.com');
