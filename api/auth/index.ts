@@ -1,3 +1,4 @@
+import type {} from '@dr.pogodin/csurf';
 import { AUTH, xuiNode } from '@hmcts/rpx-xui-node-lib';
 import * as express from 'express';
 import { NextFunction, Response } from 'express';
@@ -29,9 +30,16 @@ interface AccessDeniedDetails {
   };
 }
 
-async function commitRoleSession(req: EnhancedRequest, res: Response): Promise<boolean> {
-  const result = await saveCurrentRoleSession(req);
+async function commitRoleSession(req: EnhancedRequest, res: Response, reuseOnly = false): Promise<boolean> {
+  const csrfSecret = req.session?.csrfSecret;
+  const result = await saveCurrentRoleSession(req, reuseOnly);
   if (result === 'saved') {
+    if (req.csrfToken && req.session.csrfSecret && req.session.csrfSecret !== csrfSecret) {
+      const header = res.getHeader('Set-Cookie');
+      const cookies = Array.isArray(header) ? header : header ? [String(header)] : [];
+      res.setHeader('Set-Cookie', cookies.filter((cookie) => !cookie.startsWith('XSRF-TOKEN=')));
+      res.cookie('XSRF-TOKEN', req.csrfToken(), { sameSite: 'strict', secure: true });
+    }
     return true;
   }
 
@@ -120,24 +128,22 @@ export async function attach(req: EnhancedRequest, res: express.Response, next: 
 
   if (rolesNeedRefresh) {
     // The refresh callback has already tried UserInfo on the request that replaced the token.
-    if (!req.isRefresh) {
-      try {
-        await refreshSessionRoles(user);
-      } catch (error) {
-        if (error instanceof OidcSignInRequiredError) {
-          logger.warn(error.message);
-          return invalidateUnverifiedSession(req, res);
-        }
-        logger.warn('Could not verify the refreshed session for a protected request');
-      }
-    }
-
-    if (user.rolesNeedRefresh) {
+    if (req.isRefresh) {
       res.set('Cache-Control', 'private, no-store');
       return res.status(503).send('Could not load user roles');
     }
 
-    if (!await commitRoleSession(req, res)) {
+    try {
+      await refreshSessionRoles(user);
+    } catch (error) {
+      if (error instanceof OidcSignInRequiredError) {
+        logger.warn(error.message);
+        return invalidateUnverifiedSession(req, res);
+      }
+      logger.warn('Could not verify the refreshed session for a protected request');
+    }
+
+    if (!await commitRoleSession(req, res, user.rolesNeedRefresh)) {
       return;
     }
 

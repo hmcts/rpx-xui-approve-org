@@ -1,15 +1,21 @@
-import { AUTH, http as sdkHttp, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
+import csrf from '@dr.pogodin/csurf';
+import { AUTH, fileStore, http as sdkHttp, oidc, xuiNode } from '@hmcts/rpx-xui-node-lib';
+import * as cookieParser from 'cookie-parser';
 import * as express from 'express';
 import * as session from 'express-session';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { Server } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Passport } from 'passport';
 import { expect } from '../test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
 import { attach } from './index';
 import { guardPendingLogout } from './logout';
+import type { SessionRoleUser } from './session-roles';
 import * as appInsights from '../lib/appInsights';
 import * as log4jui from '../lib/log4jui';
 import routes from '../routes';
@@ -345,7 +351,8 @@ describe('auth/index', () => {
 
     describe('OIDC refresh routes', () => {
       let server: Server;
-      let store: session.MemoryStore;
+      let store: session.Store;
+      let sessionDirectory: string;
       let sessionId: string;
       let baseUrl: string;
       let options: RequestInit;
@@ -375,8 +382,17 @@ describe('auth/index', () => {
         const passport = new Passport();
         passport.serializeUser((profile, done) => done(null, profile));
         passport.deserializeUser((profile: Express.User, done) => done(null, profile));
-        store = new session.MemoryStore();
-        app.use(session({ store, name: 'ao-webapp', secret: 'refresh-verification-fixture', resave: false, saveUninitialized: false }));
+        sessionDirectory = await mkdtemp(join(tmpdir(), 'ao-refresh-session-'));
+        const sessionOptions = {
+          name: 'ao-webapp',
+          secret: 'refresh-verification-fixture',
+          resave: false,
+          saveUninitialized: false,
+          cookie: { httpOnly: true, secure: false, maxAge: 1800000 }
+        };
+        store = fileStore.getStore({ ...sessionOptions, fileStoreOptions: { filePath: sessionDirectory } });
+        app.use(cookieParser(sessionOptions.secret));
+        app.use(session({ ...sessionOptions, store }));
         app.use(passport.initialize(), passport.session());
         app.post('/fixture/session', (req, res, next) => {
           req.logIn(user, (error) => {
@@ -407,9 +423,10 @@ describe('auth/index', () => {
           logoutURL: 'https://idam.example.test',
           ssoLogoutURL: 'https://idam.example.test/endSession',
           useRoutes: true,
-          useCSRF: false
+          useCSRF: true
         }));
-        app.use('/api', routes);
+        app.use('/api', csrf(), routes);
+        app.post('/api/fixture/csrf', (_req, res) => res.sendStatus(204));
         server = app.listen(0, '127.0.0.1');
         await once(server, 'listening');
         baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -421,13 +438,40 @@ describe('auth/index', () => {
 
       afterEach(async () => {
         await server?.[Symbol.asyncDispose]();
+        if (sessionDirectory) {
+          await rm(sessionDirectory, { recursive: true, force: true });
+        }
       });
 
-      async function expectSessionDeleted(): Promise<void> {
-        const storedSession = await new Promise((resolve, reject) => {
-          store.get(sessionId, (error, data) => error ? reject(error) : resolve(data));
+      type StoredSession = session.SessionData & { csrfSecret?: string; passport?: { user: SessionRoleUser } };
+
+      function readStoredSession(): Promise<StoredSession | null | undefined> {
+        return new Promise((resolve, reject) => {
+          store.get(sessionId, (error, data) => {
+            if (error && error.code !== 'ENOENT') {
+              reject(error);
+            } else {
+              resolve(data);
+            }
+          });
         });
-        expect(storedSession).not.to.exist;
+      }
+
+      function writeStoredSession(data: StoredSession): Promise<void> {
+        return new Promise((resolve, reject) => {
+          store.set(sessionId, data, (error) => error ? reject(error) : resolve());
+        });
+      }
+
+      async function leaveSessionPending(): Promise<void> {
+        userinfo.onFirstCall().rejects(new Error('IDAM unavailable'));
+        const response = await fetch(`${baseUrl}/api/user/details`, options);
+        expect(response.status).to.equal(503);
+        await response.text();
+      }
+
+      async function expectSessionDeleted(): Promise<void> {
+        expect(await readStoredSession()).not.to.exist;
         const authResponse = await fetch(`${baseUrl}${AUTH.ROUTE.DEFAULT_AUTH_ROUTE}`, options);
         expect(await authResponse.json()).to.equal(false);
       }
@@ -453,7 +497,7 @@ describe('auth/index', () => {
         const retryResponse = await fetch(`${baseUrl}/api/organisations`, options);
         expect(retryResponse.status).to.equal(200);
         expect(await retryResponse.json()).to.deep.equal([]);
-        expect(retryResponse.headers.get('set-cookie')).to.match(/^roles=.*; HttpOnly$/);
+        expect(retryResponse.headers.getSetCookie().find((cookie) => cookie.startsWith('roles='))).to.match(/; HttpOnly$/);
         expect(userinfo).to.have.callCount(3);
         expect(refresh).to.have.been.calledOnce;
         expect(httpStub).to.have.been.calledOnce;
@@ -462,6 +506,94 @@ describe('auth/index', () => {
           'user-roles': 'prd-admin'
         });
         expect(mockAxiosInstance.get).to.have.been.calledOnce;
+      });
+
+      function pauseUserInfo(outcome: string[] | Error) {
+        let release: () => void;
+        const response = new Promise((resolve, reject) => {
+          release = () => {
+            if (outcome instanceof Error) {
+              reject(outcome);
+            } else {
+              resolve({ sub: 'user-1', roles: outcome });
+            }
+          };
+        });
+        let markStarted: () => void;
+        const started = new Promise<void>((resolve) => {
+          markStarted = resolve;
+        });
+        return {
+          started,
+          release,
+          lookup: () => {
+            markStarted();
+            return response;
+          }
+        };
+      }
+
+      for (const fails of [false, true]) {
+        it(`should reuse the verified roles when a concurrent retry ${fails ? 'fails temporarily' : 'also succeeds'}`, async () => {
+          await leaveSessionPending();
+
+          const verifiedRoles = ['prd-admin', 'xui-approver-userdata'];
+          const firstLookup = pauseUserInfo(verifiedRoles);
+          const secondLookup = pauseUserInfo(fails ? new Error('IDAM unavailable') : ['prd-admin']);
+          userinfo.onSecondCall().callsFake(firstLookup.lookup);
+          userinfo.onThirdCall().callsFake(secondLookup.lookup);
+
+          const firstRequest = fetch(`${baseUrl}/api/organisations`, options);
+          await firstLookup.started;
+          const approvalRequest = fetch(`${baseUrl}/api/user/details`, options);
+          await secondLookup.started;
+          try {
+            firstLookup.release();
+            const firstResponse = await firstRequest;
+            expect(firstResponse.status).to.equal(200);
+            await firstResponse.json();
+            const stored = await readStoredSession();
+            stored.csrfSecret = 'concurrent-csrf-secret';
+            await writeStoredSession(stored);
+          } finally {
+            secondLookup.release();
+          }
+
+          const approvalResponse = await approvalRequest;
+          expect(approvalResponse.status).to.equal(200);
+          expect((await approvalResponse.json()).roles).to.deep.equal(verifiedRoles);
+          const xsrfCookie = approvalResponse.headers.getSetCookie().find((cookie) => cookie.startsWith('XSRF-TOKEN='));
+          const xsrfToken = decodeURIComponent(xsrfCookie.split(';')[0].slice('XSRF-TOKEN='.length));
+          const headers = new Headers(options.headers);
+          headers.set('x-xsrf-token', xsrfToken);
+          const csrfResponse = await fetch(`${baseUrl}/api/fixture/csrf`, { ...options, method: 'POST', headers });
+          expect(csrfResponse.status).to.equal(204);
+          const subsequentResponse = await fetch(`${baseUrl}/api/user/details`, options);
+          expect((await subsequentResponse.json()).roles).to.deep.equal(verifiedRoles);
+          expect(userinfo).to.have.callCount(3);
+        });
+      }
+
+      it('should reject a pending role lookup once the stored token has changed', async () => {
+        await leaveSessionPending();
+
+        const lookup = pauseUserInfo(['prd-admin']);
+        userinfo.onSecondCall().callsFake(lookup.lookup);
+        const protectedRequest = fetch(`${baseUrl}/api/user/details`, options);
+        await lookup.started;
+        try {
+          const stored = await readStoredSession();
+          stored.passport.user.tokenset.accessToken = 'superseding-token';
+          delete stored.passport.user.rolesNeedRefresh;
+          await writeStoredSession(stored);
+        } finally {
+          lookup.release();
+        }
+
+        const response = await protectedRequest;
+        expect(response.status).to.equal(503);
+        expect((await readStoredSession()).passport.user.tokenset.accessToken).to.equal('superseding-token');
+        expect(response.headers.getSetCookie().some((cookie) => cookie.startsWith('roles='))).to.equal(false);
       });
 
       for (const retry of [false, true]) {
@@ -499,10 +631,34 @@ describe('auth/index', () => {
           const protectedResponse = await protectedRequest;
           await expectSessionDeleted();
           expect(protectedResponse.status).to.equal(401);
-          expect(protectedResponse.headers.has('set-cookie')).to.equal(false);
+          expect(protectedResponse.headers.getSetCookie().some((cookie) => /^(ao-webapp|roles)=/.test(cookie))).to.equal(false);
           expect(httpStub).not.to.have.been.called;
         });
       }
+
+      it('should discard CSRF changes when logout finishes before a failed retry', async () => {
+        await leaveSessionPending();
+        const stored = await readStoredSession();
+        delete stored.csrfSecret;
+        await writeStoredSession(stored);
+
+        const lookup = pauseUserInfo(new Error('IDAM unavailable'));
+        userinfo.onSecondCall().callsFake(lookup.lookup);
+        const protectedRequest = fetch(`${baseUrl}/api/user/details`, options);
+        await lookup.started;
+        try {
+          const response = await fetch(`${baseUrl}${AUTH.ROUTE.LOGOUT}?noredirect=true`, options);
+          expect(response.status).to.equal(200);
+          await response.json();
+        } finally {
+          lookup.release();
+        }
+
+        const response = await protectedRequest;
+        await response.text();
+        await expectSessionDeleted();
+        expect(response.status).to.equal(401);
+      });
 
       it('should skip a later session save if logout completes after role verification', async () => {
         userinfo.resolves({ sub: 'user-1', roles: ['prd-admin'] });
