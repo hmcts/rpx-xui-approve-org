@@ -10671,9 +10671,9 @@ __metadata:
   linkType: hard
 
 "dexie@npm:^4.4.4":
-  version: 4.4.5
-  resolution: "dexie@npm:4.4.5"
-  checksum: 10/425d152ec4b85025ded2dbbd0bddad67768fd687fc29a6f43bc789404b60fb6fef6dc01465ff09f2db6720d6e8e17b2fe98572388e4d19c47abea88f69288775
+  version: 4.4.7
+  resolution: "dexie@npm:4.4.7"
+  checksum: 10/e721f2e4979cd530c75dd4430cde8ca05213a6ca2b2b473e465d3935eddaca7c545a0c253749f2b3a4e2272489b18da2ad0e6457d5c84c62cf4423f5acf28f61
   languageName: node
   linkType: hard
 
