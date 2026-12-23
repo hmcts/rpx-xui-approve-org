@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { OrganisationUserSummary } from '../models/organisation';
 
 @Injectable()
 export class UsersService {
@@ -18,7 +19,7 @@ export class UsersService {
     return this.http.post<any>(this.reinviteUserUrl + orgId, data);
   }
 
-  public getAllUsersList(orgId): Observable<any> {
-    return this.http.get<any>(this.orgUsersUrlWithoutRole + orgId);
+  public getAllUsersList(orgId: string): Observable<{ users: OrganisationUserSummary[] }> {
+    return this.http.get<{ users: OrganisationUserSummary[] }>(this.orgUsersUrlWithoutRole + orgId);
   }
 }

@@ -41,8 +41,15 @@ async function handleGetOrganisationsRoute(req: EnhancedRequest, res: Response) 
     // used to load either an individual organisation or organisation user
     try {
       const version = req.query.version ? req.query.version as string : undefined;
-      const organisationsUri = getOrganisationUri(req.query.status, req.query.organisationId, req.query.usersOrgId, req.query.page, version);
-      console.log(organisationsUri, 'organisationUrl');
+      const { usersOrgId } = req.query;
+      const userIdentifier = typeof req.query.userIdentifier === 'string' ? req.query.userIdentifier : undefined;
+      if (req.query.userIdentifier !== undefined && (typeof usersOrgId !== 'string' || !usersOrgId.trim() || !userIdentifier?.trim())) {
+        return res.status(400).send('An organisation and a single user identifier are required');
+      }
+      const organisationsUri = getOrganisationUri(req.query.status, req.query.organisationId, usersOrgId, req.query.page, version, userIdentifier);
+      if (!userIdentifier) {
+        console.log(organisationsUri, 'organisationUrl');
+      }
       const response = await req.http.get(organisationsUri);
       if (response.data.organisations) {
         if (!objectContainsOnlySafeCharacters(response.data.organisations)) {
@@ -186,9 +193,14 @@ async function getActiveOrganisations(req: EnhancedRequest): Promise<any> {
   return allActiveOrgs;
 }
 
-function getOrganisationUri(status, organisationId, usersOrgId, pageNumber, version = 'v1'): string {
-  let url = `${getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH)}/refdata/internal/${version}/organisations`;
+function getOrganisationUri(status, organisationId, usersOrgId, pageNumber, version = 'v1', userIdentifier?: string): string {
+  const baseUrl = getConfigValue(SERVICES_RD_PROFESSIONAL_API_PATH);
+  if (userIdentifier) {
+    const params = new URLSearchParams({ userIdentifier, returnRoles: 'true' });
+    return `${baseUrl}/refdata/internal/v1/organisations/${encodeURIComponent(usersOrgId)}/users?${params}`;
+  }
 
+  let url = `${baseUrl}/refdata/internal/${version}/organisations`;
   if (status) {
     url = `${url}?status=${status}`;
   }

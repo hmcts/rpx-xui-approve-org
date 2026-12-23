@@ -36,17 +36,62 @@
             </ul>
           </nav>
           <ng-container *ngIf="showUsers; else showOrgDetails">
-            <ng-container *ngIf="data.userLists?.isError; else showUserLists">
+            <h1 class="govuk-heading-xl">Users</h1>
+            <ng-template #usersError>
               <h2 class="govuk-heading-l">Sorry, there is a problem with the service</h2>
-              <p>Try again later.</p>
-            </ng-container>
-            <ng-template #showUserLists>
-              <h1 class="govuk-heading-xl">Users</h1>
-              <h3 class="govuk-heading-s" *ngIf="!data.userLists?.users">Loading...</h3>
-              <xuilib-user-list  *ngIf="data.userLists?.users && pageTotalSize" [users]="data.userLists.users" (userClick)="onShowUserDetails($event)"
-                [currentPageNumber]="currentPageNumber" (pageChange)="pageChange($event)" [pageTotalSize]="pageTotalSize">>
-              </xuilib-user-list>
+              <p class="govuk-body">Try again later.</p>
             </ng-template>
+            @if (allUsersError) {
+              <ng-container *ngTemplateOutlet="usersError"></ng-container>
+            } @else if (pageTotalSize === undefined) {
+              <p class="govuk-body" role="status">Loading...</p>
+            } @else {
+              <div class="govuk-grid-row">
+                <app-organisation-user-filter [usersList]="allUsers"
+                  (filterValues)="onUserFiltersChanged($event)"></app-organisation-user-filter>
+
+                <div class="govuk-grid-column-full">
+                  @if (filteredUsers) {
+                    @if (userDetailsError) {
+                      <div role="alert"><ng-container *ngTemplateOutlet="usersError"></ng-container></div>
+                    }
+                    @if (filteredUsers.length) {
+                      <!-- The shared table paginates this full match set using currentPageNumber and reads its total at startup. Recreate it when filters produce a new result set. -->
+                      @for (matches of [filteredUsers]; track matches) {
+                        <xuilib-user-list [users]="matches" [pageTotalSize]="matches.length" [currentPageNumber]="currentPageNumber"
+                          (userClick)="onShowFilteredUserDetails($event)" (pageChange)="pageChange($event)">
+                        </xuilib-user-list>
+                      }
+                    } @else {
+                      <table class="govuk-table">
+                        <thead class="govuk-table__head">
+                          <tr class="govuk-table__row">
+                            <th class="govuk-table__header" scope="col">Name</th>
+                            <th class="govuk-table__header" scope="col">Email</th>
+                            <th class="govuk-table__header" scope="col">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody class="govuk-table__body">
+                          <tr class="govuk-table__row">
+                            <td class="govuk-table__cell" colspan="3" aria-live="polite">No users matching Name/Status</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    }
+                  } @else if (!pageTotalSize) {
+                    <p class="govuk-body" role="status">No users</p>
+                  } @else if (data.userLists?.isError) {
+                    <ng-container *ngTemplateOutlet="usersError"></ng-container>
+                  } @else if (!data.userLists?.users) {
+                    <p class="govuk-body" role="status">Loading...</p>
+                  } @else {
+                    <xuilib-user-list [users]="data.userLists.users" [pageTotalSize]="pageTotalSize" [currentPageNumber]="currentPageNumber"
+                      (userClick)="onShowUserDetails($event)" (pageChange)="pageChange($event)">
+                    </xuilib-user-list>
+                  }
+                </div>
+              </div>
+            }
           </ng-container>
           <ng-template #showOrgDetails>
             <app-org-details-info *ngIf="newRegisterOrg" [org]="data.org" [orgDeletable]="organisationDeletable" [orgTypes]="organisationTypes" (approveEvent)="approveOrganisation($event)"
