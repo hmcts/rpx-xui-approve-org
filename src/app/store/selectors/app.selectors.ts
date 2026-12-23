@@ -18,6 +18,8 @@ export const getUser = createSelector(
   fromAppFeature.getUserDetails
 );
 
+export const getUserDetailsError = createSelector(getAppState, (state) => state.userDetailsError);
+
 export const getUserIdleTime = createSelector(
   getUser,
   (user) => user?.idleTime ?? Number.NaN

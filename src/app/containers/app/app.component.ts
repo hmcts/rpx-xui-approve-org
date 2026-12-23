@@ -4,15 +4,12 @@ import { select, Store } from '@ngrx/store';
 import { Title } from '@angular/platform-browser';
 import { Event, Router, RoutesRecognized } from '@angular/router';
 import { FeatureToggleService, GoogleAnalyticsService, ManageSessionServices } from '@hmcts/rpx-xui-common-lib';
-import { RoleService } from '@hmcts/rpx-xui-common-lib';
-import { CookieService } from 'ngx-cookie';
 import { combineLatest, Observable } from 'rxjs';
 import { filter, first, take } from 'rxjs/operators';
 import { environment as config } from '../../../environments/environment';
 import { EnvironmentConfig, ENVIRONMENT_CONFIG } from '../../../models/environmentConfig.model';
 import { EnvironmentService } from '../../services/environment.service';
 import * as fromRoot from '../../store';
-import { AppUtils } from '../../utils/app-utils';
 
 @Component({
   selector: 'app-root',
@@ -31,8 +28,6 @@ export class AppComponent implements OnInit {
     @Inject(ENVIRONMENT_CONFIG) private readonly environmentConfig: EnvironmentConfig,
     private readonly environmentService: EnvironmentService,
     private readonly featureService: FeatureToggleService,
-    private readonly roleService: RoleService,
-    private readonly cookieService: CookieService,
     private readonly router: Router,
     private readonly titleService: Title
   ) {
@@ -42,14 +37,8 @@ export class AppComponent implements OnInit {
   }
 
   public ngOnInit() {
-    this.environmentService.getEnv$().subscribe((env) => {
-      if (env.oidcEnabled) {
-        this.store.dispatch(new fromRoot.GetUserDetails());
-      }
-      const encodedRoles = this.cookieService.get('roles');
-      if (encodedRoles) {
-        this.roleService.roles = AppUtils.getRoles(encodedRoles);
-      }
+    this.environmentService.getEnv$().subscribe(() => {
+      this.store.dispatch(new fromRoot.GetUserDetails());
     });
 
     this.featureService.initialize({ anonymous: true }, this.environmentConfig.launchDarklyClientId);

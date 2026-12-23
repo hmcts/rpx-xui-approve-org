@@ -1,7 +1,7 @@
 import { Component, EventEmitter, OnInit, Output } from '@angular/core';
 import { select, Store } from '@ngrx/store';
-import { CookieService } from 'ngx-cookie';
-import { Observable } from 'rxjs';
+import { RoleService } from '@hmcts/rpx-xui-common-lib';
+import { combineLatest, Observable } from 'rxjs';
 import { AppConstants } from 'src/app/app.constants';
 import { AppUtils } from 'src/app/utils/app-utils';
 import * as fromRoot from '../../store';
@@ -22,20 +22,18 @@ export class HeaderComponent implements OnInit {
   public isBrandedHeader = false;
 
   constructor(public readonly store: Store<fromRoot.State>,
-              private readonly cookieService: CookieService) {}
+              private readonly roleService: RoleService) {}
 
   public ngOnInit(): void {
-    this.store.pipe(select(fromRoot.getRouterState)).subscribe((rootState) => {
+    combineLatest([
+      this.store.pipe(select(fromRoot.getRouterState)),
+      this.roleService.roles$
+    ]).subscribe(([rootState, roles]) => {
+      this.navItems = AppUtils.getNavItemsBasedOnRole(AppConstants.ROLES_BASED_NAV, roles);
       if (rootState) {
         this.updateNavItems(rootState.state.url);
       }
     });
-
-    const encodedRoles = this.cookieService.get('roles');
-    if (encodedRoles) {
-      const userRoles = AppUtils.getRoles(encodedRoles);
-      this.navItems = AppUtils.getNavItemsBasedOnRole(AppConstants.ROLES_BASED_NAV, userRoles);
-    }
 
     this.serviceName = {
       name: 'Approve organisation',

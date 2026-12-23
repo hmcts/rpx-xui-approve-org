@@ -103,12 +103,15 @@ describe('Organisation Reducer', () => {
   });
 
   describe('LOAD_ORGANISATION_USERS action', () => {
-    it('should return the initial state.organisationUsersList', () => {
-      const orgId = 'orgId';
-      const pageNo = 1;
-      const payload = { orgId, pageNo };
-      const action = new fromActions.LoadOrganisationUsers(payload);
-      const state = reducer(initialState, action);
+    it('clears results from the previous organisation when a new users request starts', () => {
+      const previous = reducer(initialState, new fromActions.LoadOrganisationUsersSuccess([{
+        fullName: 'Previous organisation user',
+        email: 'previous@example.test',
+        resendInvite: false,
+        status: 'Active'
+      }]));
+      const state = reducer(previous, new fromActions.LoadOrganisationUsers({ orgId: 'new-org', pageNo: 0 }));
+
       expect(state.organisationUsersList).toEqual({ users: null, isError: false });
     });
   });
