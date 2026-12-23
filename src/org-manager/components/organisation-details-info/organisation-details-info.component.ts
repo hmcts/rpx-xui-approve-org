@@ -12,6 +12,7 @@ import { DisplayedRequest, ErrorMessage, RequestErrors, RequestType } from './mo
 @Component({
   selector: 'app-org-details-info',
   templateUrl: './organisation-details-info.component.html',
+  styleUrls: ['../organisation-details-layout.scss'],
   standalone: false
 })
 export class OrganisationDetailsInfoComponent implements OnChanges, OnInit {
