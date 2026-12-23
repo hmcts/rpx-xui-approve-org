@@ -156,7 +156,10 @@ test.describe('Playwright integration: pending organisations search', { tag: ['@
       const spinner = document.createElement('xuilib-loading-spinner');
       spinner.setAttribute('data-testid', 'delayed-search-spinner');
       spinner.style.cssText = 'display:block;position:fixed;width:1px;height:1px;z-index:9999';
-      spinner.innerHTML = '<div class="spinner-container" style="display:block;width:1px;height:1px"></div>';
+      const spinnerContainer = document.createElement('div');
+      spinnerContainer.className = 'spinner-container';
+      spinnerContainer.style.cssText = 'display:block;width:1px;height:1px';
+      spinner.append(spinnerContainer);
       document.body.appendChild(spinner);
     });
 
