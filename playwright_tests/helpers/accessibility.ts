@@ -146,8 +146,12 @@ function resolveAccessibilityEngines(
     .filter(Boolean);
 
   const unsupported = requested.filter((engine) => engine !== 'all' && !Object.hasOwn(ENGINE_ALIASES, engine));
-  if (unsupported.length) throw new Error(`Unsupported accessibility engine(s): ${unsupported.join(', ')}`);
-  if (!requested.length) throw new Error('No accessibility engines selected.');
+  if (unsupported.length) {
+    throw new Error(`Unsupported accessibility engine(s): ${unsupported.join(', ')}`);
+  }
+  if (!requested.length) {
+    throw new Error('No accessibility engines selected.');
+  }
 
   if (requested.includes('all')) {
     return ['axe', 'wave-like', 'screen-reader', 'lighthouse'];
@@ -1755,7 +1759,9 @@ export async function accessibilityCheck(page: Page, contextLabel: string, testI
   }
 
   const failedEngines = outcomes.filter(({ status }) => status === 'error').map(({ engine }) => engine);
-  if (failedEngines.length) throw new Error(`Accessibility audit incomplete for "${contextLabel}": ${failedEngines.join(', ')}.`);
+  if (failedEngines.length) {
+    throw new Error(`Accessibility audit incomplete for "${contextLabel}": ${failedEngines.join(', ')}.`);
+  }
 
   const issues = outcomes.filter((outcome) => outcome.status !== 'passed' && (outcome.unexpectedIssueCount ?? outcome.issueCount) > 0);
   const strictMode = isStrictMode();
