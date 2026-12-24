@@ -87,7 +87,7 @@ properties([
     ])
 ])
 
-@Library("Infrastructure@2.19.0")
+@Library("Infrastructure@2.19.1")
 
 String type      = 'nodejs'
 String product   = 'xui'
