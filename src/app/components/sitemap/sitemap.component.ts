@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { CookieService } from 'ngx-cookie';
 import { Observable, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
@@ -9,6 +9,7 @@ import { AppUtils } from '../../utils/app-utils';
 @Component({
   selector: 'app-sitemap',
   templateUrl: './sitemap.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class SitemapComponent {

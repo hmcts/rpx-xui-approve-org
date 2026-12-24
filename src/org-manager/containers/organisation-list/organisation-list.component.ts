@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { LoadingService } from '@hmcts/rpx-xui-common-lib';
 import { merge, Observable, Subject, Subscription } from 'rxjs';
@@ -17,6 +17,7 @@ const DEFAULT_SORT_FIELD = 'organisationId';
 type OrganisationSortField = 'name' | 'dateReceived' | 'dateApproved' | 'status';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: ''
 })
 export abstract class OrganisationListComponent implements OnInit, OnDestroy {
