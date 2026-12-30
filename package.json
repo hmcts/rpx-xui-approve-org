@@ -77,7 +77,7 @@
     "@babel/runtime": "^8.0.0",
     "@hmcts/nodejs-healthcheck": "^1.8.6",
     "@hmcts/properties-volume": "^1.4.1",
-    "@hmcts/rpx-xui-common-lib": "3.2.30-angular-22",
+    "@hmcts/rpx-xui-common-lib": "3.2.30-angular-22-rc2",
     "@hmcts/rpx-xui-node-lib": "2.30.36",
     "@microsoft/applicationinsights-web": "^3.4.3",
     "@ng-idle/core": "^16.0.0",
