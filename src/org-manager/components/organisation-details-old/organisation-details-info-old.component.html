@@ -1,4 +1,3 @@
-<app-quick-links-old *ngIf="org.status==='PENDING' || org.status==='REVIEW'" [sraId]="org.sraId" [organisationName]="org.name"></app-quick-links-old>
 <ng-container *ngIf="formGroup.invalid && submitted">
   <div class="govuk-error-summary" aria-labelledby="error-summary-title" role="alert" tabindex="-1" data-module="govuk-error-summary">
     <h2 class="govuk-error-summary__title" id="error-summary-title">{{errorMessage.title}}</h2>
@@ -20,7 +19,7 @@
       <h1 class="govuk-heading-xl">Organisation details </h1>
     </ng-template>
     <div>
-      <h2 class="govuk-heading-m">Organisation details</h2>
+      <h2 class="govuk-heading-m" tabindex="0">Organisation details</h2>
       <dl class="govuk-summary-list" *ngIf="org">
         <div class="govuk-summary-list__row">
           <dt class="govuk-summary-list__key">
@@ -184,3 +183,4 @@
     <p>Try again later.</p>
   </ng-template>
 </form>
+<app-quick-links-old *ngIf="org.status==='PENDING' || org.status==='REVIEW'" [sraId]="org.sraId" [organisationName]="org.name"></app-quick-links-old>

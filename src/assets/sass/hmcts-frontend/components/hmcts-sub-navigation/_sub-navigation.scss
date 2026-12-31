@@ -48,10 +48,17 @@
 
 
 .hmcts-sub-navigation__link {
+  appearance: none;
+  background: none;
+  border: 0;
+  color: govuk-colour("blue");
+  cursor: pointer;
   display: block;
+  font: inherit;
   padding-top: 12px;
   padding-bottom: 12px;
   padding-left: govuk-spacing(3);
+  text-align: left;
   text-decoration: underline;
 
   @include govuk-media-query($from: tablet) {
@@ -66,7 +73,8 @@
 }
 
 
-.hmcts-sub-navigation__link[aria-current="page"] {
+.hmcts-sub-navigation__link[aria-current="page"],
+.hmcts-sub-navigation__link[aria-selected="true"] {
   color: govuk-colour("black");
   position: relative;
   text-decoration: none;

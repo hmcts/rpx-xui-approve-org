@@ -96,7 +96,7 @@ export class OrganisationApprovalsPage extends BasePage {
   );
 
   readonly subNavigation = this.page.locator('nav.hmcts-sub-navigation');
-  readonly usersTabLink = this.subNavigation.locator('li.hmcts-sub-navigation__item').nth(1).locator('a.hmcts-sub-navigation__link');
+  readonly usersTabLink = this.subNavigation.locator('li.hmcts-sub-navigation__item').nth(1).locator('button.hmcts-sub-navigation__link');
   readonly usersList = this.page.locator('xuilib-user-list');
   readonly userUploadSurfaceLocator = this.page
     .locator('input[type="file"], xuilib-user-list, app-org-details-info, app-org-details-info-old')

@@ -10,6 +10,7 @@ import { DisplayedRequest, ErrorMessage, RequestErrors, RequestType } from '../.
 @Component({
   selector: 'app-org-details-info-old',
   templateUrl: './organisation-details-info-old.component.html',
+  styleUrls: ['../organisation-details-layout.scss'],
   standalone: false
 })
 export class OrganisationDetailsInfoOldComponent implements OnInit {
