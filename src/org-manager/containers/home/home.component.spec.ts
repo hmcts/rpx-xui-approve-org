@@ -46,6 +46,8 @@ describe('HomeComponent', () => {
   let router: Router;
 
   beforeEach((() => {
+    organisationMockService.resetPaginationParameters.calls.reset();
+    organisationMockService.setOrganisationSearchString.calls.reset();
     TestBed.configureTestingModule({
       declarations: [HomeComponent, SearchOrganisationsFormComponent, MockComponent, NotificationBannerComponent],
       imports: [RouterTestingModule.withRoutes(MOCK_ROUTES),
@@ -106,6 +108,16 @@ describe('HomeComponent', () => {
   it('should perform a search when the search form is submitted', () => {
     const SEARCH_STRING = 'Bob\'s Solicitors';
     component.submitSearch(SEARCH_STRING);
+    expect(organisationMockService.resetPaginationParameters).toHaveBeenCalledOnceWith(false);
     expect(organisationMockService.setOrganisationSearchString).toHaveBeenCalledWith(SEARCH_STRING);
+  });
+
+  it('resets pagination and sorting before submitting one empty search', () => {
+    const resetButton = fixture.debugElement.query(By.css('app-search-organisations-form button[type="button"]'));
+    resetButton.nativeElement.click();
+
+    expect(organisationMockService.resetPaginationParameters).toHaveBeenCalledOnceWith(true);
+    expect(organisationMockService.setOrganisationSearchString).toHaveBeenCalledOnceWith('');
+    expect(organisationMockService.resetPaginationParameters).toHaveBeenCalledBefore(organisationMockService.setOrganisationSearchString);
   });
 });

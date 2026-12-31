@@ -52,8 +52,8 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
   }
 
-  public submitSearch(searchString: string): void {
-    this.organisationService.resetPaginationParameters();
+  public submitSearch(searchString: string, resetSort = false): void {
+    this.organisationService.resetPaginationParameters(resetSort);
     this.organisationService.setOrganisationSearchString(searchString);
     this.refreshBanner();
   }

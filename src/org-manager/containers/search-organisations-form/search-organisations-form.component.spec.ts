@@ -38,10 +38,13 @@ describe('SearchOrganisationsFormComponent', () => {
     expect(component.submitForm.emit).toHaveBeenCalledWith('test');
   });
 
-  it('onReset should call submitForm with empty string', () => {
+  it('clears the search and emits the Reset event', () => {
+    spyOn(component.resetForm, 'emit').and.callThrough();
     spyOn(component.submitForm, 'emit').and.callThrough();
     component.searchOrgForm.controls.search.setValue('test');
     component.onReset();
-    expect(component.submitForm.emit).toHaveBeenCalledWith('');
+    expect(component.searchOrgForm.controls.search.value).toBe('');
+    expect(component.resetForm.emit).toHaveBeenCalledTimes(1);
+    expect(component.submitForm.emit).not.toHaveBeenCalled();
   });
 });

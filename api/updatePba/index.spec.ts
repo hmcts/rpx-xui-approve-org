@@ -262,6 +262,49 @@ describe('updatePba/index', () => {
       expect(responseArg.total_records).to.equal(1);
     });
 
+    const sortCases = [
+      { field: 'organisationName', direction: 'asc', order: ['ORG01', 'ORG02', 'ORG03'] },
+      { field: 'organisationName', direction: 'desc', order: ['ORG03', 'ORG01', 'ORG02'] },
+      { field: 'dateReceived', direction: 'asc', order: ['ORG03', 'ORG02', 'ORG01'] },
+      { field: 'dateReceived', direction: 'desc', order: ['ORG01', 'ORG02', 'ORG03'] }
+    ];
+
+    for (const { field, direction, order } of sortCases) {
+      it(`should sort filtered New PBAs by ${field} ${direction} before pagination`, async () => {
+        mockRequest.params = { status: 'pending' };
+        const pagination = { page_number: 1, page_size: 2 };
+        mockRequest.body = {
+          searchRequest: {
+            search_filter: 'active',
+            drill_down_search: [{ field_name: 'pbaPendings', search_filter: 'Firm' }],
+            sorting_parameters: [{ sort_by: field, sort_order: direction }],
+            pagination_parameters: pagination
+          }
+        };
+        const organisations = [
+          { organisationIdentifier: 'ORG03', organisationName: 'zulu Firm', dates: ['2025-01-05', '2025-01-01'] },
+          { organisationIdentifier: 'ORG02', organisationName: 'beta Firm', dates: ['2025-01-02'] },
+          { organisationIdentifier: 'ORG01', organisationName: 'Beta Firm', dates: ['2025-01-03'] },
+          { organisationIdentifier: 'ORG04', organisationName: 'Other', dates: ['2025-01-06'] }
+        ].map(({ dates, ...organisation }) => ({
+          ...organisation,
+          status: 'ACTIVE',
+          pbaNumbers: dates.map((dateCreated, index) => ({ pbaNumber: `PBA123456${index}`, dateCreated }))
+        }));
+        mockRequest.http.get.resolves({ status: 200, data: organisations });
+
+        for (const page of [1, 2]) {
+          pagination.page_number = page;
+          await handlePostPBAsByStatusRoute(mockRequest, mockResponse);
+          const result = mockResponse.send.lastCall.args[0];
+          expect(result.total_records).to.equal(3);
+          expect(result.organisations.map(({ organisationIdentifier }) => organisationIdentifier)).to.deep.equal(
+            order.slice((page - 1) * 2, page * 2)
+          );
+        }
+      });
+    }
+
     it('should handle drill down search filters', async () => {
       mockRequest.params = { status: 'PENDING' };
       mockRequest.body = {
