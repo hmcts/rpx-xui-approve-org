@@ -1,17 +1,20 @@
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ReactiveFormsModule } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { ExuiCommonLibModule, FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
 import { combineReducers, Store, StoreModule } from '@ngrx/store';
 import { CookieModule } from 'ngx-cookie';
 import { RpxTranslationService } from 'rpx-xui-translation';
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 
 import * as fromRoot from '../../../app/store';
 import { UserApprovalGuard } from '../../../org-manager/guards';
 import { OrganisationVM } from '../../../org-manager/models/organisation';
+import { OrganisationUserFilterComponent, OrganisationUserStatusFilter } from '../../../org-manager/components/organisation-user-filter/organisation-user-filter.component';
 import { OrganisationService, PbaAccountDetails, UsersService } from '../../../org-manager/services';
 import * as fromOrganisationPendingStore from '../../store';
 import { OrganisationDetailsComponent } from './organisation-details.component';
@@ -81,6 +84,28 @@ describe('OrganisationDetailsComponent', () => {
       }
     ]
   };
+  const activeUser = {
+    userIdentifier: 'active-user',
+    firstName: 'Priya',
+    lastName: 'Shah',
+    email: 'p.shah@example.com',
+    idamStatus: 'ACTIVE'
+  };
+  const pendingUser = {
+    ...activeUser,
+    userIdentifier: 'pending-user',
+    firstName: 'Maya',
+    email: 'm.shah@example.com',
+    idamStatus: 'PENDING'
+  };
+  const suspendedUser = {
+    ...activeUser,
+    userIdentifier: 'suspended-user',
+    firstName: 'Taylor',
+    lastName: 'Lewis',
+    email: 't.lewis@example.net',
+    idamStatus: 'SUSPENDED'
+  };
   let component: OrganisationDetailsComponent;
   let fixture: ComponentFixture<OrganisationDetailsComponent>;
   let store: Store<fromOrganisationPendingStore.OrganisationRootState>;
@@ -110,7 +135,7 @@ describe('OrganisationDetailsComponent', () => {
   beforeEach((() => {
     TestBed.configureTestingModule({
       declarations: [
-        OrganisationDetailsComponent, MockComponent
+        OrganisationDetailsComponent, OrganisationUserFilterComponent, MockComponent
       ],
       schemas: [
         CUSTOM_ELEMENTS_SCHEMA
@@ -120,6 +145,8 @@ describe('OrganisationDetailsComponent', () => {
         orgState: combineReducers(fromOrganisationPendingStore.reducers)
       }),
       ExuiCommonLibModule,
+      MatAutocompleteModule,
+      ReactiveFormsModule,
       RouterTestingModule,
       CookieModule.forRoot(),
       RouterTestingModule.withRoutes([
@@ -150,6 +177,8 @@ describe('OrganisationDetailsComponent', () => {
     spyOn(mockedUserApprovalGuard, 'isUserApprovalRole').and.returnValue(true);
     spyOn(mockedOrganisationService, 'getSingleOrganisation').and.returnValue(of(MOCKED_ORGANISATION));
     spyOn(mockedOrganisationService, 'getOrganisationUsers').and.returnValue(of(MOCKED_USERS));
+    spyOn(mockedOrganisationService, 'getOrganisationUser');
+    spyOn(TestBed.inject(UsersService), 'getAllUsersList').and.returnValue(of({ users: [activeUser, pendingUser, suspendedUser] }));
     spyOn(mockedOrganisationService, 'getOrganisationDeletableStatus').and.returnValue(of('true'));
     spyOn(mockedPbaAccountDetails, 'getAccountDetails').and.returnValue(of(MOCKED_ACCOUNTS));
     spyOn(mockedPBARouter, 'navigateByUrl').and.returnValue(of(MOCKED_ACCOUNTS));
@@ -231,6 +260,64 @@ describe('OrganisationDetailsComponent', () => {
     component.pageChange(2);
     expect(component.currentPageNumber).toEqual(2);
     expect(store.dispatch).toHaveBeenCalled();
+  });
+
+  for (const user of [activeUser, pendingUser, suspendedUser]) {
+    it(`filters by ${user.idamStatus.toLowerCase()} status`, () => {
+      component.onUserFiltersChanged({
+        selectedUser: null,
+        status: user.idamStatus as OrganisationUserStatusFilter
+      });
+      expect(component.filteredUsers.map((match) => match.userIdentifier)).toEqual([user.userIdentifier]);
+    });
+  }
+
+  it('combines the selected user and status, and resets to page one when criteria change', () => {
+    component.pageChange(2);
+    component.onUserFiltersChanged({ selectedUser: null, status: 'PENDING' });
+    expect(component.currentPageNumber).toBe(1);
+    component.onUserFiltersChanged({ selectedUser: pendingUser, status: 'PENDING' });
+    expect(component.filteredUsers.map((user) => user.userIdentifier)).toEqual([pendingUser.userIdentifier]);
+    component.onUserFiltersChanged({ selectedUser: pendingUser, status: 'ACTIVE' });
+    expect(component.filteredUsers).toEqual([]);
+    component.onUserFiltersChanged({ selectedUser: null, status: 'ACTIVE' });
+    expect(component.filteredUsers.map((user) => user.userIdentifier)).toEqual([activeUser.userIdentifier]);
+    component.onUserFiltersChanged({ selectedUser: null, status: '' });
+    expect(component.filteredUsers).toBeNull();
+    expect(store.dispatch).toHaveBeenCalledWith(new fromOrganisationPendingStore.LoadOrganisationUsers({
+      orgId: MOCKED_ORGANISATION.organisationIdentifier, pageNo: 0
+    }));
+  });
+
+  it('resets the filters when leaving the Users tab', () => {
+    component.onUserFiltersChanged({ selectedUser: pendingUser, status: 'PENDING' });
+    component.showUsersTab(false);
+    expect(component.filteredUsers).toBeNull();
+  });
+
+  it('opens details for the matching user with roles', () => {
+    mockedOrganisationService.getOrganisationUser.and.returnValue(of({
+      users: [pendingUser, { ...activeUser, roles: ['pui-case-manager'] }]
+    }));
+    const showUser = spyOn(component, 'onShowUserDetails');
+
+    component.onShowFilteredUserDetails({ userIdentifier: activeUser.userIdentifier });
+
+    expect(mockedOrganisationService.getOrganisationUser).toHaveBeenCalledWith(MOCKED_ORGANISATION.organisationIdentifier, activeUser.userIdentifier);
+    expect(showUser).toHaveBeenCalledWith(jasmine.objectContaining({ email: activeUser.email, manageCases: 'Yes' }));
+  });
+
+  it('shows a details lookup error when the request fails or the selected user is missing', () => {
+    const showUser = spyOn(component, 'onShowUserDetails');
+    mockedOrganisationService.getOrganisationUser.and.returnValues(
+      throwError(() => new Error('Lookup failed')), of({ users: [pendingUser] })
+    );
+
+    component.onShowFilteredUserDetails({ userIdentifier: activeUser.userIdentifier });
+    expect(component.userDetailsError).toBeTrue();
+    component.onShowFilteredUserDetails({ userIdentifier: activeUser.userIdentifier });
+    expect(component.userDetailsError).toBeTrue();
+    expect(showUser).not.toHaveBeenCalled();
   });
 
   describe('ngOnDestroy', () => {

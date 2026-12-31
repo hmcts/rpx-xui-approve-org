@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { SearchOrganisationRequest } from '../../models/dtos';
-import { Organisation } from '../models/organisation';
+import { Organisation, OrganisationUser } from '../models/organisation';
 
 interface PaginationReset {
   resetSort: boolean;
@@ -48,6 +48,10 @@ export class OrganisationService {
 
   public getOrganisationUsers(orgId, pageNo): Observable<any> {
     return this.http.get<any>(`${this.orgUsersUrl}${orgId}&page=${pageNo}`);
+  }
+
+  public getOrganisationUser(orgId: string, userIdentifier: string): Observable<{ users: OrganisationUser[] }> {
+    return this.http.get<{ users: OrganisationUser[] }>(`${this.orgUsersUrl}${encodeURIComponent(orgId)}&userIdentifier=${encodeURIComponent(userIdentifier)}`);
   }
 
   public deleteOrganisation(payload: Organisation): Observable<Response> {

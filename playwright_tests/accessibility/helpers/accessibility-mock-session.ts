@@ -18,12 +18,12 @@ const MOCK_ENVIRONMENT_CONFIG = {
   launchDarklyClientId: ''
 };
 
-const MOCK_ROLES_COOKIE = encodeURIComponent(JSON.stringify([
+const MOCK_ROLES = [
   'prd-admin',
   'pui-organisation-manager',
   'pui-user-manager',
   'pui-case-manager'
-])).replace(/^/, 'j%3A');
+];
 
 async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({
@@ -33,7 +33,7 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
   });
 }
 
-async function seedMockAuthCookies(page: Page): Promise<void> {
+async function seedMockAuthCookies(page: Page, roles: string[]): Promise<void> {
   const expires = Math.floor(Date.now() / 1000) + 60 * 60;
   const url = new URL(config.baseUrl);
   const cookieBase = {
@@ -47,13 +47,13 @@ async function seedMockAuthCookies(page: Page): Promise<void> {
     { ...cookieBase, name: '__auth__', value: 'mock-auth-token' },
     { ...cookieBase, name: 'Idam.Session', value: 'mock-idam-session' },
     { ...cookieBase, name: 'ao-webapp', value: 'mock-webapp-session', httpOnly: true },
-    { ...cookieBase, name: 'roles', value: MOCK_ROLES_COOKIE },
+    { ...cookieBase, name: 'roles', value: encodeURIComponent(`j:${JSON.stringify(roles)}`) },
     { ...cookieBase, name: 'XSRF-TOKEN', value: 'mock-xsrf-token' }
   ]);
 }
 
-export async function setupAccessibilityMockSession(page: Page): Promise<void> {
-  await seedMockAuthCookies(page);
+export async function setupAccessibilityMockSession(page: Page, roles = MOCK_ROLES): Promise<void> {
+  await seedMockAuthCookies(page, roles);
 
   await page.route('**/auth/isAuthenticated*', async (route) => fulfillJson(route, true));
   await page.route('**/api/healthCheck*', async (route) => fulfillJson(route, { healthState: true }));

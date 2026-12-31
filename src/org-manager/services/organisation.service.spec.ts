@@ -74,6 +74,11 @@ describe('OrganisationService', () => {
     expect(httpClient.get).toHaveBeenCalledWith(`${mockEnvironment.orgUsersUrl}mockId&page=1`);
   });
 
+  it('should get a single organisation user by identifier', () => {
+    organisationService.getOrganisationUser('mockId', 'user+identifier');
+    expect(httpClient.get).toHaveBeenCalledWith(`${mockEnvironment.orgUsersUrl}mockId&userIdentifier=user%2Bidentifier`);
+  });
+
   it('should delete organisation', () => {
     organisationService.deleteOrganisation(organisation);
     expect(httpClient.delete).toHaveBeenCalledWith(`${mockEnvironment.organisationsUrl}abc`);
