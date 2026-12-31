@@ -38,16 +38,22 @@ import routes from './routes';
 import { AO_CSP } from './interfaces/csp-config';
 import errorHandler from './lib/error.handler';
 
+const staticRoot = path.join(__dirname, '..');
+
 function loadIndexHtml(): string {
   // production build output
-  let p = path.join(__dirname, '..', 'index.html');
+  let p = path.join(staticRoot, 'index.html');
   if (!existsSync(p)) {
     // running from sources - use the template inside src/
-    p = path.join(__dirname, '..', 'src', 'index.html');
+    p = path.join(staticRoot, 'src', 'index.html');
   }
   return readFileSync(p, 'utf8');
 }
 const indexHtmlRaw = loadIndexHtml();
+const builtSecurityTxtPath = path.join(staticRoot, 'assets', 'security.txt');
+const securityTxtPath = existsSync(builtSecurityTxtPath)
+  ? builtSecurityTxtPath
+  : path.join(staticRoot, 'src', 'assets', 'security.txt');
 
 function injectNonce(html: string, nonce: string): string {
   return html.replace(/{{cspNonce}}/g, nonce);
@@ -135,6 +141,11 @@ if (showFeature(FEATURE_HELMET_ENABLED)) {
   app.disable('x-powered-by');
   app.disable('X-Powered-By');
 }
+
+app.get('/.well-known/security.txt', (_req, res) => {
+  res.type('text/plain; charset=utf-8');
+  res.sendFile(securityTxtPath, { cacheControl: false });
+});
 
 console.log('OIDC enabled:');
 console.log(showFeature(FEATURE_OIDC_ENABLED));
@@ -287,7 +298,6 @@ app.get('/index.html', (req, res) => {
     .set('Cache-Control', 'no-store, max-age=0')
     .send(html);
 });
-const staticRoot = path.join(__dirname, '..');
 // runs for every incoming request in the order middleware are declared
 app.use(
   express.static(staticRoot, { index: false })
