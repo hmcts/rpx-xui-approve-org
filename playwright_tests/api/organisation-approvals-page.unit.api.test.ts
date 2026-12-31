@@ -6,9 +6,11 @@ test.describe('organisation approvals page', () => {
     await page.setContent('<xuilib-user-list><table><tbody></tbody></table></xuilib-user-list>');
     const organisationApprovalsPage = new OrganisationApprovalsPage(page);
 
-    await page.locator('xuilib-user-list tbody').evaluate((element) => {
+    await page.locator('xuilib-user-list tbody').evaluate((tableBody) => {
       window.setTimeout(() => {
-        element.innerHTML = '<tr><td>Test user</td></tr>';
+        const row = document.createElement('tr');
+        row.insertCell().textContent = 'Test user';
+        tableBody.replaceChildren(row);
       }, 50);
     });
 
@@ -55,7 +57,14 @@ test.describe('organisation approvals page', () => {
       button.addEventListener('click', () => {
         searches += 1;
         if (searches === 2) {
-          document.querySelector('table tbody')!.innerHTML = '<tr><td><a class="govuk-link" href="/organisation-details/TARGET">View target</a></td></tr>';
+          const link = document.createElement('a');
+          link.className = 'govuk-link';
+          link.setAttribute('href', '/organisation-details/TARGET');
+          link.textContent = 'View target';
+
+          const row = document.createElement('tr');
+          row.insertCell().append(link);
+          document.querySelector('table tbody')!.replaceChildren(row);
         }
       });
     });

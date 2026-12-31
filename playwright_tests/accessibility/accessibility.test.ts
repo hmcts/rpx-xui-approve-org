@@ -34,7 +34,8 @@ test.describe(
       await openAccessibilityMockApp(page);
     });
 
-    test.afterEach(async ({}, testInfo) => {
+    test.afterEach(async () => {
+      const testInfo = test.info();
       const completed = testInfo.annotations.some((annotation) => annotation.type === 'accessibility-state-audit');
       if (!completed && testInfo.status !== 'skipped') {
         await testInfo.attach('accessibility-execution.json', {
@@ -151,7 +152,7 @@ test.describe(
             const decisionUrl = page.url();
             const decisionTitle = await page.title();
             if (state === 'return from confirmation') {
-              await recordAccessibilityCheck(testInfo, `Pending PBA decision`, 'ATCE-16', 'title starts with H1', () =>
+              await recordAccessibilityCheck(testInfo, 'Pending PBA decision', 'ATCE-16', 'title starts with H1', () =>
                 expect.soft(page, 'ATCE-16: the pending PBA title starts with its H1').toHaveTitle(/^Approve new PBA number(?:\s|$)/, { timeout: 3000 })
               );
             }
@@ -167,7 +168,7 @@ test.describe(
               return;
             }
             if (state === 'return from confirmation') {
-              await recordAccessibilityCheck(testInfo, `Pending PBA confirmation`, 'ATCE-16', 'title starts with H1', () =>
+              await recordAccessibilityCheck(testInfo, 'Pending PBA confirmation', 'ATCE-16', 'title starts with H1', () =>
                 expect.soft(page, 'ATCE-16: the PBA confirmation title starts with its H1').toHaveTitle(/^Confirm your decision(?:\s|$)/, { timeout: 3000 })
               );
               const confirmationTitle = await page.title();
@@ -181,7 +182,7 @@ test.describe(
               await expect(page).toHaveURL(decisionUrl);
               await expect(organisationApprovalsPage.newPbaDetailsPageHeading).toBeVisible();
               await expect(organisationApprovalsPage.pendingPbaDecisionRows.first().locator('input[value="accepted"]')).toBeChecked();
-              await recordAccessibilityCheck(testInfo, `Pending PBA return`, 'ATCE-16', 'title restored', () =>
+              await recordAccessibilityCheck(testInfo, 'Pending PBA return', 'ATCE-16', 'title restored', () =>
                 expect.soft(page, 'ATCE-16: returning restores the PBA decision title').toHaveTitle(decisionTitle, { timeout: 3000 })
               );
               await accessibilityCheck(page, 'Pending PBA return from confirmation', testInfo);
@@ -256,7 +257,7 @@ test.describe(
             let approvalsTitle: string | undefined;
             if (!validation) {
               await expect(organisationApprovalsPage.heading).toHaveText('Organisation approvals');
-              await recordAccessibilityCheck(testInfo, `Organisation approvals`, 'ATCE-16', 'title starts with H1', () =>
+              await recordAccessibilityCheck(testInfo, 'Organisation approvals', 'ATCE-16', 'title starts with H1', () =>
                 expect.soft(page, 'ATCE-16: the approvals title starts with its H1').toHaveTitle(/^Organisation approvals(?:\s|$)/, { timeout: 3000 })
               );
               approvalsTitle = await page.title();
@@ -278,8 +279,8 @@ test.describe(
               ? /^Error:\s*Organisation payment by account \(PBA\) number(?:\s|$)/
               : /^Organisation payment by account \(PBA\) number(?:\s|$)/;
             await recordAccessibilityCheck(testInfo, `${validation ? 'Invalid Change PBA' : 'Change PBA'}`, 'ATCE-16', 'title identifies state', () =>
-                expect.soft(page, 'ATCE-16: Change PBA title identifies the form and its validation state').toHaveTitle(expectedTitle, { timeout: 3000 })
-              );
+              expect.soft(page, 'ATCE-16: Change PBA title identifies the form and its validation state').toHaveTitle(expectedTitle, { timeout: 3000 })
+            );
             if (approvalsTitle !== undefined) {
               await recordAccessibilityCheck(testInfo, 'Change PBA', 'ATCE-16', 'distinct from approvals', async () => {
                 expect.soft(await page.title(), 'ATCE-16: approvals and Change PBA routes have distinct titles').not.toBe(approvalsTitle);

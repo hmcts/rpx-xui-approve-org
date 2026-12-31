@@ -286,10 +286,13 @@
         .forEach((row) => {
           const total = countFrom(row.cells[1]);
           const skipped = countFrom(row.querySelector('.result-status-skipped'));
+          const passedCell = row.querySelector('.result-status-passed');
           const effectivePassed =
-            countFrom(row.querySelector('.result-status-passed')) + countFrom(row.querySelector('.result-status-flaky'));
-          row.querySelector('.result-status-passed').innerHTML =
-            `${effectivePassed} (<label class="fst-italic">${percentage(effectivePassed, Math.max(0, total - skipped))}</label>)`;
+            countFrom(passedCell) + countFrom(row.querySelector('.result-status-flaky'));
+          const passRate = document.createElement('label');
+          passRate.className = 'fst-italic';
+          passRate.textContent = percentage(effectivePassed, Math.max(0, total - skipped));
+          passedCell.replaceChildren(`${effectivePassed} (`, passRate, ')');
         });
     });
 

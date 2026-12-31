@@ -53,7 +53,9 @@ const scannerChecks = [
 export function buildAtceCoverage(scanners: ScannerResult[], recordedChecks: CriterionCheck[]) {
   const checks = [...recordedChecks];
   for (const [criterion, engine, name, matches] of scannerChecks) {
-    if (engine === 'non-colour-cues' && !scanners.some((scanner) => scanner.engine === engine)) continue;
+    if (engine === 'non-colour-cues' && !scanners.some((scanner) => scanner.engine === engine)) {
+      continue;
+    }
     const scanner = scanners.find((result) => result.engine === engine);
     const rules = scanner?.rules.filter((rule) => matches.test(rule)) ?? [];
     const reviewRules = scanner?.reviewRules?.filter((rule) => matches.test(rule)) ?? [];

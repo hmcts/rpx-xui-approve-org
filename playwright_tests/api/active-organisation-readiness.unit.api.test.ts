@@ -32,9 +32,20 @@ test.describe('active organisation readiness', () => {
     const readiness = new OrganisationApprovalsPage(page).waitForActiveOrganisationResults(5_000);
     await expect(page.locator('table.active-organisations')).toHaveCount(0);
 
-    await page.locator('app-prd-org-overview-component').evaluate((element, html) => {
-      element.innerHTML = html;
-    }, '<table class="govuk-table active-organisations"><tbody><tr class="govuk-table__row"><td>Org</td><td>ORG1</td><td><a href="/organisation-details/ORG1">View</a></td></tr></tbody></table>');
+    await page.locator('app-prd-org-overview-component').evaluate((element) => {
+      const table = document.createElement('table');
+      table.className = 'govuk-table active-organisations';
+      const row = table.createTBody().insertRow();
+      row.className = 'govuk-table__row';
+      row.insertCell().textContent = 'Org';
+      row.insertCell().textContent = 'ORG1';
+
+      const link = document.createElement('a');
+      link.setAttribute('href', '/organisation-details/ORG1');
+      link.textContent = 'View';
+      row.insertCell().append(link);
+      element.replaceChildren(table);
+    });
 
     await readiness;
   });
