@@ -172,15 +172,9 @@
             </div>
           </dd>
         </div>
-        <div class="govuk-summary-list__row">
-        </div>
-        <div class="govuk-summary-list__row govuk-summary-list__row--no-border">
-          <dt class="govuk-summary-list__key">
-            <span class="govuk-heading-m" role="heading" aria-level="2">Administrator details</span>
-          </dt>
-          <dd class="govuk-summary-list__value"></dd>
-          <dd class="govuk-summary-list__actions"></dd>
-        </div>
+      </dl>
+      <h2 class="govuk-heading-m" *ngIf="org">Administrator details</h2>
+      <dl class="govuk-summary-list" *ngIf="org">
         <div class="govuk-summary-list__row govuk-summary-list__row--no-border">
           <dt class="govuk-summary-list__key">
             First name(s)

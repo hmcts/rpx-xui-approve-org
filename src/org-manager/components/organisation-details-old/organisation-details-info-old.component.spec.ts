@@ -76,9 +76,11 @@ describe('OrganisationDetailsInfoComponent', () => {
       expect(adressContent).toContain('13 Berryfield drive, Finglas');
       const mailContent = fixture.debugElement.nativeElement.querySelector('div.govuk-caption-m').textContent;
       expect(mailContent).toContain('glen@byrne.com');
-      const pbaNumber = fixture.debugElement.nativeElement.querySelectorAll('dd.govuk-summary-list__value')[7].textContent;
+      const pbaNumber = fixture.debugElement.nativeElement.querySelectorAll('dl')[1]
+        .querySelectorAll('dd.govuk-summary-list__value')[0].textContent;
       expect(pbaNumber).toContain('101010');
-      const accountName = fixture.debugElement.nativeElement.querySelectorAll('dd.govuk-summary-list__value')[8].textContent;
+      const accountName = fixture.debugElement.nativeElement.querySelectorAll('dl')[1]
+        .querySelectorAll('dd.govuk-summary-list__value')[1].textContent;
       expect(accountName).toContain('RAY NIXON BROWN');
     });
 
