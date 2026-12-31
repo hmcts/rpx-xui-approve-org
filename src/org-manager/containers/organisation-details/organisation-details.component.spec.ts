@@ -1,21 +1,25 @@
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
-import { ExuiCommonLibModule, FeatureToggleService, User } from '@hmcts/rpx-xui-common-lib';
+import { ExuiCommonLibModule, FeatureToggleService, RoleService, User } from '@hmcts/rpx-xui-common-lib';
+import { EffectsModule } from '@ngrx/effects';
 import { combineReducers, Store, StoreModule } from '@ngrx/store';
 import { CookieModule } from 'ngx-cookie';
 import { RpxTranslationService } from 'rpx-xui-translation';
-import { Observable, of } from 'rxjs';
+import { Observable, of, Subject } from 'rxjs';
 
+import { AppConstants } from '../../../app/app.constants';
+import { LogOutKeepAliveService } from '../../../app/services/keep-alive/keep-alive.service';
 import * as fromRoot from '../../../app/store';
-import { UserApprovalGuard } from '../../../org-manager/guards';
 import { OrganisationVM } from '../../../org-manager/models/organisation';
 import { OrganisationService, PbaAccountDetails, UsersService } from '../../../org-manager/services';
+import { AuthService } from '../../../services/auth/auth.service';
+import { SessionStorageService } from '../../../shared/services/session-storage.service';
 import * as fromOrganisationPendingStore from '../../store';
 import { OrganisationDetailsComponent } from './organisation-details.component';
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 
 @Component({
   selector: 'app-mock',
@@ -86,9 +90,9 @@ describe('OrganisationDetailsComponent', () => {
   let store: Store<fromOrganisationPendingStore.OrganisationRootState>;
   let mockedOrganisationService: any;
   let mockedPbaAccountDetails: any;
-  let mockedUserApprovalGuard: any;
   let mockedPBARouter: any;
   let featureToggleServiceMock: any;
+  let roleService: RoleService;
   const organisationVM: OrganisationVM = {
     organisationId: '123',
     status: 'valid',
@@ -119,6 +123,7 @@ describe('OrganisationDetailsComponent', () => {
         ...fromRoot.reducers,
         orgState: combineReducers(fromOrganisationPendingStore.reducers)
       }),
+      EffectsModule.forRoot([fromRoot.AppEffects]),
       ExuiCommonLibModule,
       RouterTestingModule,
       CookieModule.forRoot(),
@@ -127,7 +132,10 @@ describe('OrganisationDetailsComponent', () => {
         { path: 'pending-organisations', component: MockComponent }
       ])],
       providers: [
-        OrganisationService, PbaAccountDetails, UserApprovalGuard, UsersService,
+        OrganisationService, PbaAccountDetails, UsersService,
+        { provide: LogOutKeepAliveService, useValue: {} },
+        { provide: SessionStorageService, useValue: { setItem: () => {} } },
+        { provide: AuthService, useValue: jasmine.createSpyObj('AuthService', ['loginRedirect']) },
         { provide: RpxTranslationService, useValue: translationMockService },
         {
           provide: ActivatedRoute,
@@ -144,10 +152,10 @@ describe('OrganisationDetailsComponent', () => {
     store = TestBed.inject(Store);
     mockedOrganisationService = TestBed.inject(OrganisationService);
     mockedPbaAccountDetails = TestBed.inject(PbaAccountDetails);
-    mockedUserApprovalGuard = TestBed.inject(UserApprovalGuard);
     mockedPBARouter = TestBed.inject(Router);
     featureToggleServiceMock = TestBed.inject(FeatureToggleService);
-    spyOn(mockedUserApprovalGuard, 'isUserApprovalRole').and.returnValue(true);
+    roleService = TestBed.inject(RoleService);
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
     spyOn(mockedOrganisationService, 'getSingleOrganisation').and.returnValue(of(MOCKED_ORGANISATION));
     spyOn(mockedOrganisationService, 'getOrganisationUsers').and.returnValue(of(MOCKED_USERS));
     spyOn(mockedOrganisationService, 'getOrganisationDeletableStatus').and.returnValue(of('true'));
@@ -163,6 +171,118 @@ describe('OrganisationDetailsComponent', () => {
   it('should have a component', () => {
     expect(component).toBeTruthy();
   });
+
+  it('restores approval users and the selected tab after roles recover without reloading the organisation', () => {
+    fixture.destroy();
+    roleService.roles = [];
+    const dispatch = store.dispatch as jasmine.Spy;
+    dispatch.calls.reset();
+    mockedOrganisationService.getSingleOrganisation.calls.reset();
+    fixture = TestBed.createComponent(OrganisationDetailsComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const orgId = MOCKED_ORGANISATION.organisationIdentifier;
+    const loadUsers = new fromOrganisationPendingStore.LoadOrganisationUsers({ orgId, pageNo: 0 });
+    store.dispatch(new fromOrganisationPendingStore.ShowOrganisationDetailsUserTab({ orgId, showUserTab: true }));
+    expect(component.isXuiApproverUserdata).toBeFalse();
+    expect(component.showUsers).toBeFalse();
+    expect(dispatch).not.toHaveBeenCalledWith(loadUsers);
+
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
+    expect(component.isXuiApproverUserdata).toBeTrue();
+    expect(component.showUsers).toBeTrue();
+    expect(dispatch).toHaveBeenCalledWith(loadUsers);
+
+    roleService.roles = ['prd-admin', AppConstants.XUI_APPROVAL_ROLE];
+    expect(dispatch.calls.allArgs().filter(([action]) => action.type === loadUsers.type).length).toBe(1);
+    expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+
+    roleService.roles = ['prd-admin'];
+    expect(component.isXuiApproverUserdata).toBeFalse();
+    expect(component.showUsers).toBeFalse();
+
+    store.dispatch(new fromOrganisationPendingStore.ShowOrganisationDetailsUserTab({ orgId: 'another-org', showUserTab: false }));
+    component.showUsersTab(true);
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
+    expect(component.showUsers).toBeTrue();
+
+    fixture.destroy();
+    dispatch.calls.reset();
+    roleService.roles = [AppConstants.XUI_APPROVAL_ROLE];
+    expect(dispatch).not.toHaveBeenCalledWith(loadUsers);
+  });
+
+  for (const userDetailsFailsFirst of [true, false]) {
+    it(`retries User Details once when the 503 arrives ${userDetailsFailsFirst ? 'before' : 'after'} the organisation loads`, fakeAsync(() => {
+      fixture.destroy();
+      roleService.roles = [];
+      const http = TestBed.inject(HttpTestingController);
+      const organisation = new Subject<typeof MOCKED_ORGANISATION>();
+      mockedOrganisationService.getSingleOrganisation.calls.reset();
+      mockedOrganisationService.getSingleOrganisation.and.returnValue(organisation);
+      store.dispatch(new fromRoot.GetUserDetails());
+      const initialUserDetails = http.expectOne('/api/user/details');
+      const failUserDetails = () => initialUserDetails.flush(null, { status: 503, statusText: 'Service Unavailable' });
+
+      if (userDetailsFailsFirst) {
+        failUserDetails();
+      }
+      fixture = TestBed.createComponent(OrganisationDetailsComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+      organisation.next(MOCKED_ORGANISATION);
+      if (!userDetailsFailsFirst) {
+        http.expectNone('/api/user/details');
+        failUserDetails();
+      }
+      flushMicrotasks();
+
+      expect(component.isXuiApproverUserdata).toBeFalse();
+      http.expectOne('/api/user/details').flush({ roles: ['prd-admin', AppConstants.XUI_APPROVAL_ROLE] });
+
+      expect(component.isXuiApproverUserdata).toBeTrue();
+      expect(store.dispatch).toHaveBeenCalledWith(new fromOrganisationPendingStore.LoadOrganisationUsers({
+        orgId: MOCKED_ORGANISATION.organisationIdentifier,
+        pageNo: 0
+      }));
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+      http.expectNone('/api/user/details');
+    }));
+  }
+
+  for (const userDetailsAlsoFails of [false, true]) {
+    it(`retries the organisation after roles recover when User Details ${userDetailsAlsoFails ? 'also gets a 503' : 'is pending'}`, fakeAsync(() => {
+      fixture.destroy();
+      roleService.roles = [];
+      const http = TestBed.inject(HttpTestingController);
+      const organisation = new Subject<typeof MOCKED_ORGANISATION>();
+      mockedOrganisationService.getSingleOrganisation.calls.reset();
+      mockedOrganisationService.getSingleOrganisation.and.returnValues(organisation, of(MOCKED_ORGANISATION));
+      store.dispatch(new fromRoot.GetUserDetails());
+      let userDetails = http.expectOne('/api/user/details');
+      fixture = TestBed.createComponent(OrganisationDetailsComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+
+      organisation.error(new HttpErrorResponse({ status: 503 }));
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+      if (userDetailsAlsoFails) {
+        userDetails.flush(null, { status: 503, statusText: 'Service Unavailable' });
+        flushMicrotasks();
+        userDetails = http.expectOne('/api/user/details');
+        expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(1);
+      }
+      userDetails.flush({ roles: ['prd-admin', AppConstants.XUI_APPROVAL_ROLE] });
+      flushMicrotasks();
+
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledTimes(2);
+      expect(mockedOrganisationService.getSingleOrganisation).toHaveBeenCalledWith({ id: 'orgTestId', version: 'v2' });
+      expect(component.organisationId).toBe(MOCKED_ORGANISATION.organisationIdentifier);
+      expect(component.isXuiApproverUserdata).toBeTrue();
+      http.expectNone('/api/user/details');
+    }));
+  }
 
   it('returns from Users to the same organisation details', () => {
     component.showUsersTab(true);

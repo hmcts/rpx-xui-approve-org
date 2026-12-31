@@ -1,3 +1,4 @@
+import { HttpStatusCode } from '@angular/common/http';
 import { UserModel } from '../../../models/user.model';
 import * as fromAction from '../actions';
 
@@ -12,9 +13,12 @@ export interface GlobalError {
   errors: ErrorMessage [];
 }
 
+export type UserDetailsError = 'unauthenticated' | 'unavailable';
+
 export interface AppState {
   pageTitle: string;
   userDetails: UserModel | null;
+  userDetailsError: UserDetailsError | null;
   modal: {[id: string]: {isVisible?: boolean; countdown?: string}};
   loaded: boolean;
   loading: boolean;
@@ -24,6 +28,7 @@ export interface AppState {
 export const initialState: AppState = {
   pageTitle: '',
   userDetails: null,
+  userDetailsError: null,
   modal: {
     session: {
       isVisible: false,
@@ -46,11 +51,28 @@ export function reducer(
         ...initialState
       };
     }
+    case fromAction.SIGNED_OUT_SUCCESS: {
+      return { ...state, userDetails: null, userDetailsError: null, loaded: false, loading: false };
+    }
+    case fromAction.KEEP_ALIVE:
+    case fromAction.GET_USER_DETAILS: {
+      return { ...state, loading: true, userDetailsError: null };
+    }
+    case fromAction.GET_USER_DETAILS_FAIL: {
+      return {
+        ...state,
+        userDetails: null,
+        userDetailsError: action.payload.status === HttpStatusCode.Unauthorized ? 'unauthenticated' : 'unavailable',
+        loaded: false,
+        loading: false
+      };
+    }
     case fromAction.GET_USER_DETAILS_SUCCESS: {
       const userDetails = new UserModel(action.payload);
       return {
         ...state,
         userDetails,
+        userDetailsError: null,
         loaded: true,
         loading: false
       };

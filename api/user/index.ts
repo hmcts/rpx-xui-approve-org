@@ -1,4 +1,5 @@
 import * as express from 'express';
+import { queueRolesCookie } from '../auth/session-roles';
 import { getConfigValue } from '../configuration';
 import { USER_TIMEOUT_IN_SECONDS } from '../configuration/references';
 import * as log4jui from '../lib/log4jui';
@@ -9,10 +10,12 @@ export const router = express.Router({ mergeParams: true });
 router.get('/details', handleUserRoute);
 
 function handleUserRoute(req, res) {
-  console.log('getConfigValue(USER_TIMEOUT_IN_SECONDS)', getConfigValue(USER_TIMEOUT_IN_SECONDS));
-  const sessionUser = req.session.user || req.session.passport?.user?.userinfo || {};
+  res.set('Cache-Control', 'private, no-store');
+  const passportUser = req.session.passport?.user?.userinfo;
+  const sessionUser = req.session.user || passportUser || {};
   const UserDetails = {
     ...sessionUser,
+    roles: passportUser?.roles ?? sessionUser.roles,
     email: sessionUser.email || sessionUser.emailId || sessionUser.uid,
     idleTime: +getConfigValue(USER_TIMEOUT_IN_SECONDS) * 1000,
     timeout: 600
@@ -20,9 +23,11 @@ function handleUserRoute(req, res) {
 
   try {
     const payload = JSON.stringify(UserDetails);
-    console.log(payload);
     if (!objectContainsOnlySafeCharacters(UserDetails)) {
       return res.status(400).send('Invalid user details');
+    }
+    if (!res.locals.rolesCookieSet && Array.isArray(passportUser?.roles)) {
+      queueRolesCookie(req, res, passportUser.roles);
     }
     res.send(payload);
   } catch (error) {

@@ -5,15 +5,18 @@ import { TestBed, waitForAsync } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
-import { ExuiCommonLibModule, ManageSessionServices, RoleGuard, windowToken } from '@hmcts/rpx-xui-common-lib';
+import { ExuiCommonLibModule, ManageSessionServices, windowToken } from '@hmcts/rpx-xui-common-lib';
 import { EffectsModule } from '@ngrx/effects';
 import { StoreModule } from '@ngrx/store';
 import { CookieService } from 'ngx-cookie';
 import { LoggerTestingModule } from 'ngx-logger/testing';
 import { Observable, of } from 'rxjs';
 import { AuthService } from 'src/services/auth/auth.service';
+import { SessionRoleGuard } from '../services/auth/session-role.guard';
 import { SharedModule } from 'src/shared/shared.module';
 import { ROUTES } from './app.routes';
+import { RedirectComponent } from './containers';
+import { reducers } from './store';
 import { EnvironmentService } from './services/environment.service';
 import { JwtDecodeWrapper } from './services/jwtDecodeWrapper';
 import { LoggerService } from './services/logger.service';
@@ -68,10 +71,10 @@ describe('AppRoutes', () => {
 
     TestBed.configureTestingModule({
       declarations: [
-        AppMockComponent
+        AppMockComponent, RedirectComponent
       ],
       imports: [CommonModule,
-        StoreModule.forRoot({}),
+        StoreModule.forRoot(reducers),
         RouterTestingModule.withRoutes(ROUTES),
         EffectsModule.forRoot([]),
         ExuiCommonLibModule,
@@ -82,7 +85,7 @@ describe('AppRoutes', () => {
         LoggerService,
         MonitoringService,
         { provide: AuthService, useValue: authServiceMock },
-        { provide: RoleGuard, useValue: roleGuardMock },
+        { provide: SessionRoleGuard, useValue: roleGuardMock },
         {
           provide: windowToken,
           useValue: windowMock

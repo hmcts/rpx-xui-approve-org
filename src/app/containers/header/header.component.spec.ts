@@ -1,14 +1,13 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed, waitForAsync } from '@angular/core/testing';
 import { StoreModule } from '@ngrx/store';
-import { CookieService } from 'ngx-cookie';
+import { RoleService } from '@hmcts/rpx-xui-common-lib';
 import { NavItem, reducers } from '../../store';
 import { HeaderComponent } from './header.component';
 
 describe('HeaderComponent', () => {
   let fixture;
   let app;
-  const cookieService = jasmine.createSpyObj('cookieSevice', ['get']);
 
   beforeEach(waitForAsync(() => {
     TestBed.configureTestingModule({
@@ -19,9 +18,7 @@ describe('HeaderComponent', () => {
       declarations: [
         HeaderComponent
       ],
-      schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      providers: [{ provide: CookieService, useValue: cookieService }
-      ]
+      schemas: [CUSTOM_ELEMENTS_SCHEMA]
     }).compileComponents();
     fixture = TestBed.createComponent(HeaderComponent);
     app = fixture.debugElement.componentInstance;
@@ -40,6 +37,14 @@ describe('HeaderComponent', () => {
   it('Service name should be "Approve organisation"', () => {
     app.ngOnInit();
     expect(app.serviceName.name).toBe('Approve organisation');
+  });
+
+  it('should update navigation when the session roles arrive', () => {
+    app.ngOnInit();
+
+    TestBed.inject(RoleService).roles = ['prd-admin'];
+
+    expect(app.navItems.map((item: NavItem) => item.href)).toContain('/pending-organisations');
   });
 
   describe('updateNavItems', () => {

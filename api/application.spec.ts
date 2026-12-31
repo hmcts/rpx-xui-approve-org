@@ -1,7 +1,9 @@
+import { http as sdkHttp, oauth2 } from '@hmcts/rpx-xui-node-lib';
 import { expect } from './test/shared/testSetup';
 import 'mocha';
 import * as sinon from 'sinon';
 import { createConfigMock } from './test/shared/configMocks';
+import { createMockResponse } from './test/shared/authMocks';
 
 function getRouterStack(app: any): any[] {
   const router = app.router || app._router;
@@ -244,26 +246,51 @@ describe('application', () => {
     });
   });
 
+  it('expires the configured roles cookie on OAuth2 logout', async () => {
+    process.env.NODE_CONFIG_ENV = 'test';
+    configMock.showFeature.withArgs('oidcEnabled').returns(false);
+    configMock.getConfigValue.withArgs('cookies.roles').returns('configured-roles');
+    sinon.stub(sdkHttp, 'delete').resolves({ status: 200 });
+    const previousLogout = oauth2.logout;
+
+    const destroy = sinon.stub().callsArg(0);
+    const req: any = {
+      query: { noredirect: 'true' },
+      session: {
+        passport: { user: { tokenset: { accessToken: 'access-token', refreshToken: 'refresh-token' } } },
+        destroy
+      },
+      logout: sinon.stub().callsArg(1)
+    };
+    const res = createMockResponse();
+    const sent = new Promise<void>((resolve) => {
+      res.send = sinon.stub().callsFake(() => resolve());
+      res.redirect = sinon.stub().callsFake(() => resolve());
+    });
+
+    try {
+      require('./application');
+      await oauth2.logout(req, res as any, () => {});
+      await sent;
+
+      expect(destroy).to.have.been.calledOnce;
+      expect(res.clearCookie).to.have.been.calledWith('configured-roles', { httpOnly: true });
+      expect(res.send).to.have.been.calledWith({ message: 'You have been logged out!' });
+    } finally {
+      oauth2.logout = previousLogout;
+    }
+  });
+
   describe('authentication options', () => {
-    it('should configure authentication options correctly', () => {
+    it('should mount the API router', () => {
       process.env.NODE_CONFIG_ENV = 'test';
 
       const application = require('./application');
 
       expect(application.app).to.exist;
 
-      // Verify authentication middleware is attached
-      const middlewares = getRouterStack(application.app);
-      const hasAttachMiddleware = middlewares.some((layer) =>
-        layer.name === 'attachMiddleware' ||
-        (layer.handle && layer.handle.name === 'attach')
-      );
-
-      // The auth attachment happens but we can verify the app has middleware configured
-      expect(middlewares.length).to.be.greaterThan(0);
-
-      // Verify that authentication-related routes are accessible
-      expect(hasAttachMiddleware).to.be.true;
+      const apiRouter = require('./routes').default;
+      expect(getRouterStack(application.app).some((layer) => layer.handle === apiRouter)).to.be.true;
     });
 
     it('should construct correct URLs from configuration', () => {
