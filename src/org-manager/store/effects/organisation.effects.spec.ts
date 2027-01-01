@@ -83,20 +83,18 @@ describe('Organisation Effects', () => {
     effects = TestBed.inject(OrganisationEffects);
   });
 
-  xdescribe('approvePendingOrganisations$', () => {
-    it('should return a collection from approvePendingOrgs$ - ApprovePendingOrganisationsSuccess', () => {
+  describe('approvePendingOrganisations$', () => {
+    it('emits the approved organisation and sends its mapped payload to the service', () => {
+      pendingOrganisationServiceMock.approvePendingOrganisations.calls.reset();
       pendingOrganisationServiceMock.approvePendingOrganisations.and.returnValue(of(true));
       const action = new fromActions.ApprovePendingOrganisations(payload[0]);
-      const completion = new fromActions.ApprovePendingOrganisationsSuccess({} as OrganisationVM);
+      const completion = new fromActions.ApprovePendingOrganisationsSuccess(payload[0]);
       actions$ = hot('-a', { a: action });
       const expected = cold('-b', { b: completion });
       expect(effects.approvePendingOrgs$).toBeObservable(expected);
-
-      const successAction = new fromActions.ApprovePendingOrganisationsSuccess({} as OrganisationVM);
-      const successCompletion = new Go({ path: ['/approve-organisations'] });
-      actions$ = hot('-a', { a: successAction });
-      const successExpected = cold('--b', { b: successCompletion });
-      expect(effects.approvePendingOrgsSuccess$).toBeObservable(successExpected);
+      expect(pendingOrganisationServiceMock.approvePendingOrganisations).toHaveBeenCalledOnceWith(
+        AppUtils.mapOrganisationsVm([payload[0]])[0]
+      );
     });
   });
 
