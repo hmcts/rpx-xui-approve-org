@@ -1,58 +1,66 @@
 <h2 class="govuk-heading-l">
-  New PBAs <span *ngIf="pendingPBAsCount > -1">({{pendingPBAsCount}})</span>
+  New PBAs @if (pendingPBAsCount > -1) {
+  <span>({{pendingPBAsCount}})</span>
+}
 </h2>
-<ng-container *ngIf="pbasLoaded">
+@if (pbasLoaded) {
   <div class="organisation-table-container" role="region" aria-label="New PBA requests" tabindex="0">
-    <table class="govuk-table" *ngIf="pendingPBAsCount; else noData">
-      <thead class="govuk-table__head">
-        <tr class="govuk-table__row">
-          <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('organisationName')">
-            <button type="button" class="registration-sort-button" (click)="sortBy('organisationName')">
-              Organisation
-              <span class="registration-sort-arrow" aria-hidden="true"></span>
-            </button>
-          </th>
-          <th class="govuk-table__header" scope="col">PBAs</th>
-          <th class="govuk-table__header" scope="col">Administrator</th>
-          <th class="govuk-table__header no-wrap" scope="col" [attr.aria-sort]="ariaSort('dateReceived')">
-            <button type="button" class="registration-sort-button" (click)="sortBy('dateReceived')">
-              Date received
-              <span class="registration-sort-arrow" aria-hidden="true"></span>
-            </button>
-          </th>
-          <th class="govuk-table__header" scope="col">
-            <span class="govuk-visually-hidden">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody class="govuk-table__body" [attr.aria-busy]="sortLoading ? 'true' : null">
-        <tr class="govuk-table__row" *ngFor="let org of (sortLoading ? [] : orgsWithPendingPBAs) | paginate: { itemsPerPage: pagination?.page_size, currentPage: pagination?.page_number, totalItems: pendingPBAsCount }">
-          <td class="govuk-table__cell">{{org.name}}</td>
-          <td class="govuk-table__cell no-wrap">
-            <div *ngFor="let pba of org.pbaNumbers">
-              {{pba.pbaNumber}}
-            </div>
-          </td>
-          <td class="govuk-table__cell">
-            <span *ngIf="org">
-              {{org.admin}}<br>
-              <span class="govuk-caption-m govuk-!-font-size-16">{{org.adminEmail}}</span>
-            </span>
-          </td>
-          <td class="govuk-table__cell no-wrap">
-            {{getReceivedDate(org.pbaNumbers) | date:'dd/MM/yyyy'}}
-          </td>
-          <td class="govuk-table__cell no-wrap">
-            <a class="govuk-link" [routerLink]="['new', org.organisationId]"
-              routerLinkActive="router-link-active">View</a>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    @if (pendingPBAsCount) {
+      <table class="govuk-table">
+        <thead class="govuk-table__head">
+          <tr class="govuk-table__row">
+            <th class="govuk-table__header" scope="col" [attr.aria-sort]="ariaSort('organisationName')">
+              <button type="button" class="registration-sort-button" (click)="sortBy('organisationName')">
+                Organisation
+                <span class="registration-sort-arrow" aria-hidden="true"></span>
+              </button>
+            </th>
+            <th class="govuk-table__header" scope="col">PBAs</th>
+            <th class="govuk-table__header" scope="col">Administrator</th>
+            <th class="govuk-table__header no-wrap" scope="col" [attr.aria-sort]="ariaSort('dateReceived')">
+              <button type="button" class="registration-sort-button" (click)="sortBy('dateReceived')">
+                Date received
+                <span class="registration-sort-arrow" aria-hidden="true"></span>
+              </button>
+            </th>
+            <th class="govuk-table__header" scope="col">
+              <span class="govuk-visually-hidden">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody class="govuk-table__body" [attr.aria-busy]="sortLoading ? 'true' : null">
+          @for (org of (sortLoading ? [] : orgsWithPendingPBAs) | paginate: { itemsPerPage: $safeNavigationMigration(pagination?.page_size), currentPage: $safeNavigationMigration(pagination?.page_number), totalItems: pendingPBAsCount }; track org.organisationId) {
+            <tr class="govuk-table__row">
+              <td class="govuk-table__cell">{{org.name}}</td>
+              <td class="govuk-table__cell no-wrap">
+                @for (pba of org.pbaNumbers; track pba.pbaNumber) {
+                  <div>{{pba.pbaNumber}}</div>
+                }
+              </td>
+              <td class="govuk-table__cell">
+                @if (org) {
+                  <span>
+                    {{org.admin}}<br>
+                    <span class="govuk-caption-m govuk-!-font-size-16">{{org.adminEmail}}</span>
+                  </span>
+                }
+              </td>
+              <td class="govuk-table__cell no-wrap">
+                {{getReceivedDate(org.pbaNumbers) | date:'dd/MM/yyyy'}}
+              </td>
+              <td class="govuk-table__cell no-wrap">
+                <a class="govuk-link" [routerLink]="['new', org.organisationId]" routerLinkActive="router-link-active">View</a>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <span class="govuk-body">There are no new PBA requests.</span>
+    }
   </div>
-  <xuilib-hmcts-pagination *ngIf="pbasLoaded && !sortLoading && pendingPBAsCount > pagination.page_size"
-    (pageChange)="onPaginationHandler($event)" [pageSize]="pagination.page_size"></xuilib-hmcts-pagination>
-  <ng-template #noData>
-    <span class="govuk-body">There are no new PBA requests.</span>
-  </ng-template>
-</ng-container>
+  @if (!sortLoading && pendingPBAsCount > pagination.page_size) {
+    <xuilib-hmcts-pagination
+      (pageChange)="onPaginationHandler($event)" [pageSize]="pagination.page_size"></xuilib-hmcts-pagination>
+  }
+}

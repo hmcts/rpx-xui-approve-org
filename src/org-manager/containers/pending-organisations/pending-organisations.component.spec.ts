@@ -1,4 +1,4 @@
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -37,7 +37,7 @@ describe('PendingOrganisationComponent', () => {
         OrganisationService,
         { provide: RpxTranslationService, useValue: translationMockService },
         { provide: SessionStorageService, useValue: storage },
-        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
         provideHttpClientTesting()
       ]
     }).compileComponents();
@@ -170,4 +170,3 @@ describe('PendingOrganisationComponent', () => {
     expect(fixture.nativeElement.querySelector('th[aria-sort]')).toBeNull();
   });
 });
-

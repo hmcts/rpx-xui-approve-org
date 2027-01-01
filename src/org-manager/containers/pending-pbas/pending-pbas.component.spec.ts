@@ -8,7 +8,7 @@ import { RpxTranslationService } from 'rpx-xui-translation';
 import { of, Subject } from 'rxjs';
 import { OrganisationService, PbaService } from '../../services';
 import { PendingPBAsComponent } from './pending-pbas.component';
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 
 describe('PendingPBAsComponent', () => {
   let component: PendingPBAsComponent;
@@ -29,7 +29,7 @@ describe('PendingPBAsComponent', () => {
         { provide: PbaService, useValue: pbaServiceSpy },
         { provide: RpxTranslationService, useValue: jasmine.createSpyObj('translationService', ['getTranslation$']) },
         OrganisationService,
-        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
         provideHttpClientTesting()
       ]
     }).compileComponents();

@@ -84,13 +84,8 @@ describe('Payload builder', () => {
     expect(organsiationPayload.address.townCity).to.equal(STATE_VALUES.townOrCity);
   });
 
-  xit('Should take the stored DX exchange field and set it as DX address, DX exchange on the payload.', () => {
+  it('Should omit the DX address from the payload until the organisations API supports it.', () => {
     const organsiationPayload = makeOrganisationPayload(STATE_VALUES);
-    expect(organsiationPayload.dxAddress.dxExchange).to.equal(STATE_VALUES.DXexchange);
-  });
-
-  xit('Should take the stored DX number field and set it as DX address, DX number on the payload.', () => {
-    const organsiationPayload = makeOrganisationPayload(STATE_VALUES);
-    expect(organsiationPayload.dxAddress.dxNumber).to.equal(STATE_VALUES.DXnumber);
+    expect(organsiationPayload).not.to.have.property('dxAddress');
   });
 });
